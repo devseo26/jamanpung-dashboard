@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https://i.ytimg.com data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self';">
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" href="data:,">
+  <title>자만풍 유튜브 분석 대시보드</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <main id="lockScreen" class="lock-wrap" aria-label="대시보드 잠금 화면">
+    <section class="lock-card">
+      <div class="brand-pill">JAMANPUNG ANALYTICS</div>
+      <h1>자만풍 유튜브 대시보드</h1>
+      <p class="lock-desc">데이터는 AES-256-GCM으로 암호화되어 저장됩니다.<br>브라우저 비밀번호 저장 기능을 켜 두시면 다음부터 1초 만에 열립니다.</p>
+      <form id="unlockForm" class="lock-form" autocomplete="on">
+        <label class="sr-only" for="pinUser">계정</label>
+        <input id="pinUser" name="username" type="text" value="jamanpung-owner" autocomplete="username" class="sr-only" readonly>
+        <label class="sr-only" for="pinInput">비밀번호(PIN)</label>
+        <input id="pinInput" name="password" type="password" placeholder="비밀번호(PIN) 입력" autocomplete="current-password" required autofocus>
+        <button id="unlockBtn" type="submit">잠금 해제</button>
+      </form>
+      <p id="lockError" class="lock-error" role="alert" hidden></p>
+    </section>
+  </main>
+
+  <div id="appShell" class="app-shell" hidden>
+    <header class="topbar">
+      <div>
+        <div class="brand-row">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <h1 id="channelName">자전거로 만나는 풍경</h1>
+          <span id="demoBadge" class="badge badge-warn" hidden>DEMO</span>
+        </div>
+        <p id="updatedAt" class="meta-line">업데이트 시각 확인 중...</p>
+      </div>
+      <div class="topbar-actions">
+        <button id="reloadBtn" type="button" class="btn-ghost">새로고침</button>
+        <button id="lockBtn" type="button" class="btn-ghost">잠금</button>
+      </div>
+    </header>
+
+    <section class="kpi-grid" id="kpiGrid" aria-label="핵심 지표 요약"></section>
+
+    <section class="panel" aria-label="다음 개선 액션 TOP 3">
+      <div class="panel-head">
+        <h2>지금 바로 할 개선 액션 TOP 3</h2>
+        <span class="panel-sub">4축 지표 기준 자동 진단</span>
+      </div>
+      <div id="actionList" class="action-list"></div>
+    </section>
+
+    <section class="two-col">
+      <article class="panel">
+        <div class="panel-head">
+          <h2>일별 조회수 추이</h2>
+          <span id="trendSub" class="panel-sub">최근 스냅샷</span>
+        </div>
+        <div id="trendChart" class="chart-box"></div>
+      </article>
+      <article class="panel">
+        <div class="panel-head">
+          <h2>시청 국가 · 유입 경로 (최근 28일)</h2>
+          <span class="panel-sub">Analytics 기준</span>
+        </div>
+        <div id="breakdownBox" class="breakdown-box"></div>
+      </article>
+    </section>
+
+    <section class="panel" aria-label="영상별 성과 비교">
+      <div class="panel-head wrap-head">
+        <div>
+          <h2>영상별 성과 · 자동 진단</h2>
+          <span id="videoCountSub" class="panel-sub"></span>
+        </div>
+        <div class="controls">
+          <div class="seg-group" role="tablist" aria-label="영상 포맷 필터">
+            <button type="button" class="seg-btn active" data-filter="all">전체</button>
+            <button type="button" class="seg-btn" data-filter="long">롱폼</button>
+            <button type="button" class="seg-btn" data-filter="short">쇼츠</button>
+          </div>
+          <label class="sr-only" for="sortSelect">정렬 기준</label>
+          <select id="sortSelect" class="sort-select">
+            <option value="publishedAt">최신순</option>
+            <option value="views">조회수순</option>
+            <option value="viewsPerDay">일평균 속도순</option>
+            <option value="engagement">참여율순</option>
+            <option value="avgPct">시청지속률순</option>
+            <option value="subsGained">구독전환순</option>
+          </select>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="video-table">
+          <thead>
+            <tr>
+              <th>영상</th>
+              <th>포맷</th>
+              <th class="num">조회수</th>
+              <th class="num">속도/일</th>
+              <th class="num">좋아요(율)</th>
+              <th class="num">댓글</th>
+              <th class="num">지속률</th>
+              <th class="num">구독+</th>
+              <th>진단</th>
+            </tr>
+          </thead>
+          <tbody id="videoTbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <p>0원 정적 암호화 대시보드 · YouTube Data API v3 + Analytics API 자동 동기화 · 민감 정보(토큰/이메일/수익) 미포함</p>
+    </footer>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>

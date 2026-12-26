@@ -1,0 +1,419 @@
+/* 자만풍 유튜브 암호화 대시보드 클라이언트
+ * 보안 원칙:
+ * 1) PBKDF2-SHA256(600,000회) + AES-256-GCM 브라우저 Web Crypto 복호화
+ * 2) innerHTML / outerHTML / insertAdjacentHTML 전면 금지 (DOM API + textContent만 사용)
+ * 3) TODO(security): 복호화 PIN은 localStorage/sessionStorage에 저장하지 않고 메모리에만 유지
+ *    (브라우저 기본 비밀번호 관리자/생체인증 자동완성으로 1탭 잠금 해제 지원)
+ * 4) 외부 URL은 https://www.youtube.com/ 및 https://i.ytimg.com/ 화이트리스트만 허용
+ */
+(() => {
+  'use strict';
+
+  const DATA_URL = './data.enc';
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+
+  let activePin = null;
+  let activeData = null;
+  let currentFilter = 'all';
+  let currentSort = 'publishedAt';
+
+  const lockScreen = document.getElementById('lockScreen');
+  const appShell = document.getElementById('appShell');
+  const unlockForm = document.getElementById('unlockForm');
+  const pinInput = document.getElementById('pinInput');
+  const unlockBtn = document.getElementById('unlockBtn');
+  const lockError = document.getElementById('lockError');
+  const reloadBtn = document.getElementById('reloadBtn');
+  const lockBtn = document.getElementById('lockBtn');
+  const sortSelect = document.getElementById('sortSelect');
+
+  function el(tag, cls, text) {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+
+  function svgEl(tag, attrs) {
+    const node = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      node.setAttribute(k, String(v));
+    }
+    return node;
+  }
+
+  function b64ToBytes(b64) {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function isSafeYoutubeUrl(url) {
+    if (typeof url !== 'string') return false;
+    try {
+      const u = new URL(url);
+      return u.protocol === 'https:' && (u.hostname === 'www.youtube.com' || u.hostname === 'youtube.com' || u.hostname === 'youtu.be');
+    } catch {
+      return false;
+    }
+  }
+
+  function isSafeThumbUrl(url) {
+    if (typeof url !== 'string') return false;
+    try {
+      const u = new URL(url);
+      return u.protocol === 'https:' && u.hostname === 'i.ytimg.com';
+    } catch {
+      return false;
+    }
+  }
+
+  function fmtNum(n) {
+    const v = Number(n);
+    if (!Number.isFinite(v)) return '-';
+    return v.toLocaleString('ko-KR');
+  }
+
+  function fmtPct(n, digits = 1) {
+    const v = Number(n);
+    if (!Number.isFinite(v)) return '-';
+    return `${v.toFixed(digits)}%`;
+  }
+
+  async function decryptPayload(bundle, pin) {
+    if (!bundle || bundle.alg !== 'AES-256-GCM' || bundle.kdf !== 'PBKDF2-SHA256') {
+      throw new Error('지원하지 않는 암호화 형식입니다.');
+    }
+    const salt = b64ToBytes(bundle.salt);
+    const iv = b64ToBytes(bundle.iv);
+    const ct = b64ToBytes(bundle.ciphertext);
+    const iterations = Number(bundle.iterations) || 600000;
+
+    const baseKey = await crypto.subtle.importKey(
+      'raw',
+      new TextEncoder().encode(pin),
+      { name: 'PBKDF2' },
+      false,
+      ['deriveKey']
+    );
+    const aesKey = await crypto.subtle.deriveKey(
+      { name: 'PBKDF2', salt, iterations, hash: 'SHA-256' },
+      baseKey,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['decrypt']
+    );
+    const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, aesKey, ct);
+    return JSON.parse(new TextDecoder().decode(plainBuf));
+  }
+
+  async function fetchAndDecrypt(pin) {
+    const res = await fetch(`${DATA_URL}?t=${Date.now()}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error('데이터 파일을 불러오지 못했습니다.');
+    const bundle = await res.json();
+    return decryptPayload(bundle, pin);
+  }
+
+  function renderKpis(data) {
+    const grid = document.getElementById('kpiGrid');
+    grid.replaceChildren();
+    const ch = data.channel || {};
+    const subs = Number(ch.subscribers || 0);
+    const views = Number(ch.totalViews || 0);
+    const watchHours = Number(ch.watchHours365d || 0);
+    const subGoal = 1000;
+    const whGoal = 4000;
+    const subPct = Math.min(100, (subs / subGoal) * 100);
+    const whPct = Math.min(100, (watchHours / whGoal) * 100);
+
+    const best = (data.videos || []).slice().sort((a, b) => (b.views || 0) - (a.views || 0))[0];
+    const cards = [
+      {
+        label: '구독자 (수익화 목표 1,000명)',
+        value: `${fmtNum(subs)}명`,
+        delta: ch.deltaSubscribers != null ? `전일 대비 ${ch.deltaSubscribers >= 0 ? '+' : ''}${fmtNum(ch.deltaSubscribers)}명 · ${subPct.toFixed(1)}%` : `목표 대비 ${subPct.toFixed(1)}%`,
+        bar: subPct,
+      },
+      {
+        label: '누적 조회수',
+        value: `${fmtNum(views)}회`,
+        delta: ch.deltaViews != null ? `전일 대비 +${fmtNum(ch.deltaViews)}회 · 영상 ${fmtNum(ch.videoCount)}편` : `공개 영상 ${fmtNum(ch.videoCount)}편`,
+        bar: null,
+      },
+      {
+        label: '최근 1년 시청 시간 (목표 4,000h)',
+        value: `${watchHours.toFixed(1)}h`,
+        delta: `수익화 기준 대비 ${whPct.toFixed(1)}%`,
+        bar: whPct,
+      },
+      {
+        label: '최고 조회 영상 (바이럴 배수)',
+        value: best ? `${fmtNum(best.views)}회` : '-',
+        delta: best ? `${best.title.slice(0, 22)}${best.title.length > 22 ? '…' : ''} (${subs > 0 ? (best.views / subs).toFixed(1) : '-'}x)` : '영상 없음',
+        bar: null,
+      },
+    ];
+
+    for (const c of cards) {
+      const card = el('article', 'kpi-card');
+      card.appendChild(el('div', 'kpi-label', c.label));
+      card.appendChild(el('div', 'kpi-value', c.value));
+      card.appendChild(el('div', 'kpi-delta', c.delta));
+      if (c.bar !== null) {
+        const bar = el('div', 'kpi-bar');
+        const fill = el('div', 'kpi-bar-fill');
+        fill.style.width = `${Math.max(2, c.bar)}%`;
+        bar.appendChild(fill);
+        card.appendChild(bar);
+      }
+      grid.appendChild(card);
+    }
+  }
+
+  function renderActions(data) {
+    const box = document.getElementById('actionList');
+    box.replaceChildren();
+    const list = data.recommendations || [];
+    if (!list.length) {
+      box.appendChild(el('div', 'action-item', '데이터가 더 쌓이면 자동 개선 제안이 표시됩니다.'));
+      return;
+    }
+    for (const item of list.slice(0, 3)) {
+      const tone = item.level === 'good' ? 'good' : item.level === 'warn' ? 'warn' : '';
+      const card = el('div', `action-item ${tone}`.trim());
+      card.appendChild(el('div', 'action-title', item.title || '개선 제안'));
+      card.appendChild(el('div', 'action-desc', item.detail || ''));
+      box.appendChild(card);
+    }
+  }
+
+  function renderTrendChart(data) {
+    const box = document.getElementById('trendChart');
+    box.replaceChildren();
+    const hist = data.history || [];
+    document.getElementById('trendSub').textContent = `최근 ${hist.length}일 스냅샷`;
+    if (hist.length < 2) {
+      box.appendChild(el('p', 'panel-sub', '스냅샷이 2일 이상 쌓이면 일별 조회수 그래프가 표시됩니다.'));
+      return;
+    }
+    const W = 540;
+    const H = 170;
+    const pad = { l: 48, r: 16, t: 16, b: 28 };
+    const vals = hist.map((h) => Number(h.totalViews || 0));
+    const minV = Math.min(...vals);
+    const maxV = Math.max(...vals);
+    const span = Math.max(1, maxV - minV);
+
+    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', height: '170', role: 'img', 'aria-label': '누적 조회수 추이 차트' });
+    const pts = hist.map((h, i) => {
+      const x = pad.l + (i / (hist.length - 1)) * (W - pad.l - pad.r);
+      const y = H - pad.b - ((Number(h.totalViews || 0) - minV) / span) * (H - pad.t - pad.b);
+      return { x, y, date: String(h.date || '').slice(5), val: Number(h.totalViews || 0) };
+    });
+
+    // Horizontal guide lines
+    for (let g = 0; g <= 2; g += 1) {
+      const gy = pad.t + (g / 2) * (H - pad.t - pad.b);
+      const gv = Math.round(maxV - (g / 2) * span);
+      svg.appendChild(svgEl('line', { x1: pad.l, y1: gy, x2: W - pad.r, y2: gy, stroke: 'rgba(148,163,184,0.16)', 'stroke-width': 1 }));
+      const lbl = svgEl('text', { x: pad.l - 6, y: gy + 4, fill: '#94a3b8', 'font-size': 10, 'text-anchor': 'end' });
+      lbl.textContent = fmtNum(gv);
+      svg.appendChild(lbl);
+    }
+
+    const linePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+    const areaPath = `${linePath} L ${pts[pts.length - 1].x.toFixed(1)} ${H - pad.b} L ${pts[0].x.toFixed(1)} ${H - pad.b} Z`;
+    svg.appendChild(svgEl('path', { d: areaPath, fill: 'rgba(70,136,194,0.22)' }));
+    svg.appendChild(svgEl('path', { d: linePath, fill: 'none', stroke: '#4688c2', 'stroke-width': 2.5 }));
+
+    const step = Math.max(1, Math.ceil(pts.length / 6));
+    pts.forEach((p, i) => {
+      svg.appendChild(svgEl('circle', { cx: p.x, cy: p.y, r: 3.5, fill: '#93c5fd' }));
+      if (i % step === 0 || i === pts.length - 1) {
+        const tx = svgEl('text', { x: p.x, y: H - 8, fill: '#94a3b8', 'font-size': 10, 'text-anchor': 'middle' });
+        tx.textContent = p.date;
+        svg.appendChild(tx);
+      }
+    });
+    box.appendChild(svg);
+  }
+
+  function renderBreakdown(data) {
+    const box = document.getElementById('breakdownBox');
+    box.replaceChildren();
+    const bd = data.breakdown || {};
+
+    function addGroup(title, rows, fillCls) {
+      const grp = el('div');
+      grp.appendChild(el('div', 'bar-group-title', title));
+      if (!rows || !rows.length) {
+        grp.appendChild(el('div', 'panel-sub', '데이터 수집 대기 중'));
+      } else {
+        for (const r of rows.slice(0, 5)) {
+          const row = el('div', 'bar-row');
+          row.appendChild(el('span', '', r.label));
+          const track = el('div', 'bar-track');
+          const fill = el('div', `bar-fill ${fillCls || ''}`.trim());
+          fill.style.width = `${Math.min(100, Math.max(2, Number(r.pct || 0)))}%`;
+          track.appendChild(fill);
+          row.appendChild(track);
+          row.appendChild(el('span', 'num', fmtPct(r.pct, 0)));
+          grp.appendChild(row);
+        }
+      }
+      box.appendChild(grp);
+    }
+
+    addGroup('시청 국가 TOP 5', bd.countries, '');
+    addGroup('유입 경로 TOP 5', bd.trafficSources, 'gold');
+  }
+
+  function renderVideos(data) {
+    const tbody = document.getElementById('videoTbody');
+    tbody.replaceChildren();
+    const all = data.videos || [];
+    const filtered = all.filter((v) => {
+      if (currentFilter === 'long') return !v.isShort;
+      if (currentFilter === 'short') return Boolean(v.isShort);
+      return true;
+    });
+
+    filtered.sort((a, b) => {
+      if (currentSort === 'publishedAt') return String(b.publishedAt || '').localeCompare(String(a.publishedAt || ''));
+      if (currentSort === 'views') return (b.views || 0) - (a.views || 0);
+      if (currentSort === 'viewsPerDay') return (b.viewsPerDay || 0) - (a.viewsPerDay || 0);
+      if (currentSort === 'engagement') return (b.engagementRate || 0) - (a.engagementRate || 0);
+      if (currentSort === 'avgPct') return (b.avgViewPct || 0) - (a.avgViewPct || 0);
+      if (currentSort === 'subsGained') return (b.subsGained || 0) - (a.subsGained || 0);
+      return 0;
+    });
+
+    const longs = all.filter((v) => !v.isShort).length;
+    const shorts = all.filter((v) => v.isShort).length;
+    document.getElementById('videoCountSub').textContent = `총 ${all.length}편 (롱폼 ${longs} · 쇼츠 ${shorts})`;
+
+    for (const v of filtered) {
+      const tr = document.createElement('tr');
+
+      // Video thumbnail + title
+      const tdVid = document.createElement('td');
+      const cell = el('div', 'vid-cell');
+      if (isSafeThumbUrl(v.thumbnail)) {
+        const img = el('img', 'vid-thumb');
+        img.src = v.thumbnail;
+        img.alt = '';
+        img.loading = 'lazy';
+        cell.appendChild(img);
+      }
+      const info = el('div');
+      if (isSafeYoutubeUrl(v.url)) {
+        const a = el('a', 'vid-link', v.title || '(제목 없음)');
+        a.href = v.url;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        info.appendChild(a);
+      } else {
+        info.appendChild(el('div', 'vid-link', v.title || '(제목 없음)'));
+      }
+      const pub = String(v.publishedAt || '').slice(0, 10);
+      info.appendChild(el('div', 'vid-meta', `${pub} · ${v.durationText || '-'}`));
+      cell.appendChild(info);
+      tdVid.appendChild(cell);
+      tr.appendChild(tdVid);
+
+      // Format badge
+      const tdFmt = document.createElement('td');
+      tdFmt.appendChild(el('span', `badge ${v.isShort ? 'badge-short' : 'badge-long'}`, v.isShort ? '쇼츠' : '롱폼'));
+      tr.appendChild(tdFmt);
+
+      // Metrics
+      tr.appendChild(el('td', 'num', fmtNum(v.views)));
+      tr.appendChild(el('td', 'num', v.viewsPerDay != null ? fmtNum(Math.round(v.viewsPerDay)) : '-'));
+      const likeRate = v.views > 0 ? ((v.likes || 0) / v.views) * 100 : 0;
+      tr.appendChild(el('td', 'num', `${fmtNum(v.likes)} (${likeRate.toFixed(1)}%)`));
+      tr.appendChild(el('td', 'num', fmtNum(v.comments)));
+      tr.appendChild(el('td', 'num', v.avgViewPct != null ? fmtPct(v.avgViewPct, 1) : '-'));
+      tr.appendChild(el('td', 'num', v.subsGained != null ? `+${fmtNum(v.subsGained)}` : '-'));
+
+      // Diagnostic badge
+      const tdDiag = document.createElement('td');
+      const d = v.diagnosis || { label: '관찰 중', tone: 'info' };
+      const toneCls = d.tone === 'good' ? 'badge-good' : d.tone === 'warn' ? 'badge-warn' : d.tone === 'fix' ? 'badge-fix' : 'badge-info';
+      const badge = el('span', `badge ${toneCls}`, d.label);
+      if (d.reason) badge.title = d.reason;
+      tdDiag.appendChild(badge);
+      tr.appendChild(tdDiag);
+
+      tbody.appendChild(tr);
+    }
+  }
+
+  function renderAll(data) {
+    activeData = data;
+    document.getElementById('channelName').textContent = (data.channel && data.channel.title) || '자전거로 만나는 풍경';
+    document.getElementById('updatedAt').textContent = `마지막 갱신: ${data.updatedAtKst || '-'} · Analytics 기준: ${data.analyticsWindow || '-'}`;
+    document.getElementById('demoBadge').hidden = !data.isDemo;
+    renderKpis(data);
+    renderActions(data);
+    renderTrendChart(data);
+    renderBreakdown(data);
+    renderVideos(data);
+  }
+
+  unlockForm.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const pin = pinInput.value.trim();
+    if (!pin) return;
+    lockError.hidden = true;
+    unlockBtn.disabled = true;
+    unlockBtn.textContent = '복호화 중...';
+    try {
+      const data = await fetchAndDecrypt(pin);
+      activePin = pin;
+      pinInput.value = '';
+      lockScreen.hidden = true;
+      appShell.hidden = false;
+      renderAll(data);
+    } catch {
+      lockError.textContent = '비밀번호가 맞지 않거나 데이터를 불러올 수 없습니다.';
+      lockError.hidden = false;
+    } finally {
+      unlockBtn.disabled = false;
+      unlockBtn.textContent = '잠금 해제';
+    }
+  });
+
+  reloadBtn.addEventListener('click', async () => {
+    if (!activePin) return;
+    reloadBtn.disabled = true;
+    try {
+      const data = await fetchAndDecrypt(activePin);
+      renderAll(data);
+    } catch {
+      lockError.textContent = '새로고침에 실패했습니다.';
+    } finally {
+      reloadBtn.disabled = false;
+    }
+  });
+
+  lockBtn.addEventListener('click', () => {
+    activePin = null;
+    activeData = null;
+    window.location.reload();
+  });
+
+  for (const btn of document.querySelectorAll('.seg-btn')) {
+    btn.addEventListener('click', () => {
+      for (const b of document.querySelectorAll('.seg-btn')) b.classList.remove('active');
+      btn.classList.add('active');
+      currentFilter = btn.getAttribute('data-filter') || 'all';
+      if (activeData) renderVideos(activeData);
+    });
+  }
+
+  sortSelect.addEventListener('change', () => {
+    currentSort = sortSelect.value;
+    if (activeData) renderVideos(activeData);
+  });
+})();
