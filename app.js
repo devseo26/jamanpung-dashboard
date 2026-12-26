@@ -128,11 +128,14 @@
     const whPct = Math.min(100, (watchHours / whGoal) * 100);
 
     const best = (data.videos || []).slice().sort((a, b) => (b.views || 0) - (a.views || 0))[0];
+    const sub28Text = ch.subsGained28d != null
+      ? `28일 +${fmtNum(ch.subsGained28d)} / -${fmtNum(ch.subsLost28d || 0)} (순 ${ch.subsGained28d - (ch.subsLost28d || 0) >= 0 ? '+' : ''}${fmtNum(ch.subsGained28d - (ch.subsLost28d || 0))})`
+      : null;
     const cards = [
       {
         label: '구독자 (수익화 목표 1,000명)',
         value: `${fmtNum(subs)}명`,
-        delta: ch.deltaSubscribers != null ? `전일 대비 ${ch.deltaSubscribers >= 0 ? '+' : ''}${fmtNum(ch.deltaSubscribers)}명 · ${subPct.toFixed(1)}%` : `목표 대비 ${subPct.toFixed(1)}%`,
+        delta: sub28Text || (ch.deltaSubscribers != null ? `전일 대비 ${ch.deltaSubscribers >= 0 ? '+' : ''}${fmtNum(ch.deltaSubscribers)}명 · ${subPct.toFixed(1)}%` : `목표 대비 ${subPct.toFixed(1)}%`),
         bar: subPct,
       },
       {
@@ -285,7 +288,7 @@
       if (currentSort === 'viewsPerDay') return (b.viewsPerDay || 0) - (a.viewsPerDay || 0);
       if (currentSort === 'engagement') return (b.engagementRate || 0) - (a.engagementRate || 0);
       if (currentSort === 'avgPct') return (b.avgViewPct || 0) - (a.avgViewPct || 0);
-      if (currentSort === 'subsGained') return (b.subsGained || 0) - (a.subsGained || 0);
+      if (currentSort === 'subsGained') return ((b.netSubs ?? b.subsGained ?? -9999) - (a.netSubs ?? a.subsGained ?? -9999));
       return 0;
     });
 
@@ -334,7 +337,16 @@
       tr.appendChild(el('td', 'num', `${fmtNum(v.likes)} (${likeRate.toFixed(1)}%)`));
       tr.appendChild(el('td', 'num', fmtNum(v.comments)));
       tr.appendChild(el('td', 'num', v.avgViewPct != null ? fmtPct(v.avgViewPct, 1) : '-'));
-      tr.appendChild(el('td', 'num', v.subsGained != null ? `+${fmtNum(v.subsGained)}` : '-'));
+      const tdSub = el('td', 'num');
+      if (v.subsGained != null || v.subsLost != null) {
+        tdSub.appendChild(el('span', 'sub-gain', `+${fmtNum(v.subsGained || 0)}`));
+        if ((v.subsLost || 0) > 0) {
+          tdSub.appendChild(el('span', 'sub-loss', `/ -${fmtNum(v.subsLost)}`));
+        }
+      } else {
+        tdSub.textContent = '-';
+      }
+      tr.appendChild(tdSub);
 
       // Diagnostic badge
       const tdDiag = document.createElement('td');
