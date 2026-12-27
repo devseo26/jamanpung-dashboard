@@ -330,18 +330,68 @@
       tdFmt.appendChild(el('span', `badge ${v.isShort ? 'badge-short' : 'badge-long'}`, v.isShort ? '쇼츠' : '롱폼'));
       tr.appendChild(tdFmt);
 
-      // Metrics
+      // Metrics (with format-aware benchmark color & tooltip)
+      const bm = v.isShort
+        ? {
+            vpdWarn: 50, vpdGood: 300, vpdTip: '쇼츠 보통 50~200/일 · 우수 300+/일',
+            likeWarn: 2.5, likeGood: 6.0, likeTip: '쇼츠 보통 3~5% · 우수 6%+',
+            retWarn: 60, retGood: 95, retTip: '쇼츠 보통 65~85% · 우수 95%+',
+            subWarn: 0.2, subGood: 1.5, subTip: '쇼츠 구독 전환율 보통 0.2~0.8% · 우수 1.5%+',
+          }
+        : {
+            vpdWarn: 10, vpdGood: 50, vpdTip: '롱폼 보통 10~30/일 · 우수 50+/일',
+            likeWarn: 2.0, likeGood: 5.0, likeTip: '롱폼 보통 2~4% · 우수 5%+',
+            retWarn: 25, retGood: 45, retTip: '롱폼 보통 30~40% · 우수 45%+',
+            subWarn: 0.5, subGood: 2.5, subTip: '롱폼 구독 전환율 보통 0.5~1.5% · 우수 2.5%+',
+          };
+      const toneOf = (val, warn, good) => (val >= good ? 'metric-good' : val < warn ? 'metric-warn' : '');
+
       tr.appendChild(el('td', 'num', fmtNum(v.views)));
-      tr.appendChild(el('td', 'num', v.viewsPerDay != null ? fmtNum(Math.round(v.viewsPerDay)) : '-'));
+
+      const tdVpd = el('td', 'num');
+      if (v.viewsPerDay != null) {
+        const vpd = Math.round(v.viewsPerDay);
+        tdVpd.textContent = fmtNum(vpd);
+        const cls = toneOf(vpd, bm.vpdWarn, bm.vpdGood);
+        if (cls) tdVpd.classList.add(cls);
+        tdVpd.title = bm.vpdTip;
+      } else {
+        tdVpd.textContent = '-';
+      }
+      tr.appendChild(tdVpd);
+
       const likeRate = v.views > 0 ? ((v.likes || 0) / v.views) * 100 : 0;
-      tr.appendChild(el('td', 'num', `${fmtNum(v.likes)} (${likeRate.toFixed(1)}%)`));
+      const tdLike = el('td', 'num', `${fmtNum(v.likes)} (${likeRate.toFixed(1)}%)`);
+      if (v.views >= 20) {
+        const cls = toneOf(likeRate, bm.likeWarn, bm.likeGood);
+        if (cls) tdLike.classList.add(cls);
+      }
+      tdLike.title = bm.likeTip;
+      tr.appendChild(tdLike);
+
       tr.appendChild(el('td', 'num', fmtNum(v.comments)));
-      tr.appendChild(el('td', 'num', v.avgViewPct != null ? fmtPct(v.avgViewPct, 1) : '-'));
-      const tdSub = el('td', 'num');
+
+      const tdRet = el('td', 'num', v.avgViewPct != null ? fmtPct(v.avgViewPct, 1) : '-');
+      if (v.avgViewPct != null) {
+        const cls = toneOf(Number(v.avgViewPct), bm.retWarn, bm.retGood);
+        if (cls) tdRet.classList.add(cls);
+        tdRet.title = bm.retTip;
+      }
+      tr.appendChild(tdRet);
+
+      const tdSub = document.createElement('td');
+      tdSub.className = 'num';
       if (v.subsGained != null || v.subsLost != null) {
-        tdSub.appendChild(el('span', 'sub-gain', `+${fmtNum(v.subsGained || 0)}`));
+        const gained = Number(v.subsGained || 0);
+        tdSub.appendChild(el('span', 'sub-gain', `+${fmtNum(gained)}`));
         if ((v.subsLost || 0) > 0) {
           tdSub.appendChild(el('span', 'sub-loss', `/ -${fmtNum(v.subsLost)}`));
+        }
+        if (v.views >= 20) {
+          const subRate = (gained / v.views) * 100;
+          const rateCls = toneOf(subRate, bm.subWarn, bm.subGood);
+          tdSub.appendChild(el('span', `metric-sub ${rateCls}`.trim(), `전환 ${subRate.toFixed(1)}%`));
+          tdSub.title = bm.subTip;
         }
       } else {
         tdSub.textContent = '-';
