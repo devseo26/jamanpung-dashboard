@@ -461,6 +461,14 @@ html, body {
 .sub-gain { color: #86efac; font-weight: 700; }
 .sub-loss { color: #fca5a5; margin-left: 4px; font-size: 12px; }
 
+.bench-head-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 3px;
+}
+
 .bench-legend {
   display: flex;
   gap: 6px;

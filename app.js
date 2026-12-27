@@ -272,7 +272,156 @@
     addGroup('유입 경로 TOP 5', bd.trafficSources, 'gold');
   }
 
+  const CHANNEL_LAUNCH_FALLBACK = '2026-12-18T00:00:00+09:00';
+  const BENCHMARK_REVERT_SUBS = 100;
+  const BENCHMARK_REVERT_DAYS = 30;
+
+  function getBenchmarkProfile(data) {
+    const subs = Number((data && data.channel && data.channel.subscribers) || 0);
+    const videos = (data && data.videos) || [];
+    let earliestMs = Date.parse(CHANNEL_LAUNCH_FALLBACK);
+    for (const v of videos) {
+      const t = Date.parse(v && v.publishedAt);
+      if (Number.isFinite(t) && t < earliestMs) earliestMs = t;
+    }
+    const channelDays = Math.max(0, Math.floor((Date.now() - earliestMs) / 86400000));
+    const isStandard = subs >= BENCHMARK_REVERT_SUBS || channelDays >= BENCHMARK_REVERT_DAYS;
+
+    if (isStandard) {
+      return {
+        stage: 'standard',
+        badgeText: '정식 성장 기준 자동 적용 중',
+        badgeCls: 'badge-good',
+        subText: `구독자 ${fmtNum(subs)}명 · 채널 게시 D+${channelDays}일 (구독 ${BENCHMARK_REVERT_SUBS}명 또는 ${BENCHMARK_REVERT_DAYS}일 기준 달성 → 정식 기준 원복 완료)`,
+        long: {
+          subLabel: '5~20분 본편 · 정식 기준',
+          vpdWarn: 10, vpdGood: 50, vpdTip: '[정식] 롱폼 보통 10~30/일 · 우수 50+/일',
+          likeWarn: 2.0, likeGood: 5.0, likeTip: '[정식] 롱폼 보통 2~4% · 우수 5%+',
+          retWarn: 25, retGood: 45, retTip: '[정식] 롱폼 보통 30~40% · 우수 45%+',
+          subWarn: 0.5, subGood: 2.5, subTip: '[정식] 롱폼 구독 전환율 보통 0.5~1.5% · 우수 2.5%+',
+          rows: [
+            ['노출 클릭률 (CTR · Studio)', '< 3.5%', '4 ~ 6%', '8%+'],
+            ['초반 30초 유지율 (Studio)', '< 50%', '50 ~ 60%', '65%+'],
+            ['평균 시청 지속률 (표: 지속률)', '< 25%', '30 ~ 40%', '45%+'],
+            ['좋아요율 (표: 좋아요율)', '< 2.0%', '2 ~ 4%', '5%+'],
+            ['구독 전환율 (구독+ ÷ 조회수)', '< 0.5%', '0.5 ~ 1.5%', '2.5%+'],
+            ['일평균 속도 (표: 속도/일)', '< 10/일', '10 ~ 30/일', '50+/일'],
+          ],
+        },
+        short: {
+          subLabel: '30~60초 쇼츠 · 정식 기준',
+          vpdWarn: 50, vpdGood: 300, vpdTip: '[정식] 쇼츠 보통 50~200/일 · 우수 300+/일',
+          likeWarn: 2.5, likeGood: 6.0, likeTip: '[정식] 쇼츠 보통 3~5% · 우수 6%+',
+          retWarn: 60, retGood: 95, retTip: '[정식] 쇼츠 보통 65~85% · 우수 95%+',
+          subWarn: 0.2, subGood: 1.5, subTip: '[정식] 쇼츠 구독 전환율 보통 0.2~0.8% · 우수 1.5%+',
+          rows: [
+            ['계속 시청률 (스와이프 안 함 · Studio)', '< 60%', '65 ~ 75%', '80%+'],
+            ['평균 시청 지속률 (표: 지속률)', '< 60%', '65 ~ 85%', '95%+'],
+            ['좋아요율 (표: 좋아요율)', '< 2.5%', '3 ~ 5%', '6%+'],
+            ['구독 전환율 (구독+ ÷ 조회수)', '< 0.2%', '0.2 ~ 0.8%', '1.5%+'],
+            ['일평균 속도 (표: 속도/일)', '< 50/일', '50 ~ 200/일', '300+/일'],
+          ],
+        },
+      };
+    }
+
+    return {
+      stage: 'early',
+      badgeText: `초기 현실 기준 (구독 ${fmtNum(subs)}/${BENCHMARK_REVERT_SUBS}명 · D+${channelDays}/${BENCHMARK_REVERT_DAYS}일)`,
+      badgeCls: 'badge-info',
+      subText: `20분 라이딩 롱폼 · 50초 스토리 쇼츠 초기 현실화 기준 · 구독 ${BENCHMARK_REVERT_SUBS}명 또는 게시 ${BENCHMARK_REVERT_DAYS}일 도달 시 정식 기준으로 자동 원복`,
+      long: {
+        subLabel: '20분 라이딩 본편 · 초기 현실 기준',
+        vpdWarn: 5, vpdGood: 40, vpdTip: '[초기] 롱폼 보통 5~20/일 · 우수 40+/일 (정식 원복 시 10/50)',
+        likeWarn: 1.5, likeGood: 4.5, likeTip: '[초기] 롱폼 보통 1.5~3.5% · 우수 4.5%+ (정식 원복 시 2/5%)',
+        retWarn: 18, retGood: 35, retTip: '[초기] 20분 롱폼 보통 20~30% · 우수 35%+ (정식 원복 시 25/45%)',
+        subWarn: 0.5, subGood: 2.5, subTip: '[초기] 롱폼 구독 전환율 보통 0.5~1.5% · 우수 2.5%+',
+        rows: [
+          ['노출 클릭률 (CTR · Studio)', '< 3.0%', '3.5 ~ 6%', '8%+'],
+          ['초반 30초 유지율 (Studio)', '< 45%', '45 ~ 55%', '60%+'],
+          ['평균 시청 지속률 (20분 본편)', '< 18%', '20 ~ 30%', '35%+'],
+          ['좋아요율 (표: 좋아요율)', '< 1.5%', '1.5 ~ 3.5%', '4.5%+'],
+          ['구독 전환율 (구독+ ÷ 조회수)', '< 0.5%', '0.5 ~ 1.5%', '2.5%+'],
+          ['일평균 속도 (표: 속도/일)', '< 5/일', '5 ~ 20/일', '40+/일'],
+        ],
+      },
+      short: {
+        subLabel: '45~60초 스토리 쇼츠 · 초기 현실 기준',
+        vpdWarn: 30, vpdGood: 300, vpdTip: '[초기] 쇼츠 보통 30~150/일 · 우수 300+/일 (정식 원복 시 50/300)',
+        likeWarn: 1.5, likeGood: 4.5, likeTip: '[초기] 쇼츠 보통 1.5~3.5% · 우수 4.5%+ (정식 원복 시 2.5/6%)',
+        retWarn: 45, retGood: 80, retTip: '[초기] 50초 쇼츠 보통 50~70% · 우수 80%+ (정식 원복 시 60/95%)',
+        subWarn: 0.1, subGood: 1.0, subTip: '[초기] 쇼츠 구독 전환율 보통 0.1~0.5% · 우수 1.0%+ (정식 원복 시 0.2/1.5%)',
+        rows: [
+          ['계속 시청률 (스와이프 안 함 · Studio)', '< 55%', '55 ~ 70%', '75%+'],
+          ['평균 시청 지속률 (50초 쇼츠)', '< 45%', '50 ~ 70%', '80%+'],
+          ['좋아요율 (표: 좋아요율)', '< 1.5%', '1.5 ~ 3.5%', '4.5%+'],
+          ['구독 전환율 (구독+ ÷ 조회수)', '< 0.1%', '0.1 ~ 0.5%', '1.0%+'],
+          ['일평균 속도 (표: 속도/일)', '< 30/일', '30 ~ 150/일', '300+/일'],
+        ],
+      },
+    };
+  }
+
+  function renderBenchmarks(data) {
+    const profile = getBenchmarkProfile(data);
+    const badge = document.getElementById('benchStageBadge');
+    const sub = document.getElementById('benchSub');
+    const grid = document.getElementById('benchGrid');
+    if (badge) {
+      badge.className = `badge ${profile.badgeCls}`;
+      badge.textContent = profile.badgeText;
+    }
+    if (sub) sub.textContent = profile.subText;
+    if (!grid) return;
+    grid.replaceChildren();
+
+    const specs = [
+      { badgeText: '롱폼 16:9', badgeCls: 'badge-long', cfg: profile.long, extraNote: null },
+      { badgeText: '쇼츠 9:16', badgeCls: 'badge-short', cfg: profile.short, extraNote: '관련 동영상 → 본편 유입 연결' },
+    ];
+
+    for (const s of specs) {
+      const card = el('article', 'bench-card');
+      const head = el('div', 'bench-title');
+      head.appendChild(el('span', `badge ${s.badgeCls}`, s.badgeText));
+      head.appendChild(el('span', '', s.cfg.subLabel));
+      card.appendChild(head);
+
+      const tbl = el('table', 'bench-table');
+      const thead = document.createElement('thead');
+      const htr = document.createElement('tr');
+      htr.appendChild(el('th', '', '지표'));
+      htr.appendChild(el('th', 'num', '보완'));
+      htr.appendChild(el('th', 'num', '보통'));
+      htr.appendChild(el('th', 'num', '우수'));
+      thead.appendChild(htr);
+      tbl.appendChild(thead);
+
+      const tbody = document.createElement('tbody');
+      for (const [label, warnTxt, midTxt, goodTxt] of s.cfg.rows) {
+        const tr = document.createElement('tr');
+        tr.appendChild(el('td', '', label));
+        tr.appendChild(el('td', 'num metric-warn', warnTxt));
+        tr.appendChild(el('td', 'num', midTxt));
+        tr.appendChild(el('td', 'num metric-good', goodTxt));
+        tbody.appendChild(tr);
+      }
+      if (s.extraNote) {
+        const tr = document.createElement('tr');
+        tr.appendChild(el('td', '', '핵심 역할 (자만풍 전략)'));
+        const td = el('td', 'num', s.extraNote);
+        td.colSpan = 3;
+        tr.appendChild(td);
+        tbody.appendChild(tr);
+      }
+      tbl.appendChild(tbody);
+      card.appendChild(tbl);
+      grid.appendChild(card);
+    }
+  }
+
   function renderVideos(data) {
+    const profile = getBenchmarkProfile(data);
     const tbody = document.getElementById('videoTbody');
     tbody.replaceChildren();
     const all = data.videos || [];
@@ -298,6 +447,8 @@
 
     for (const v of filtered) {
       const tr = document.createElement('tr');
+      const pubMs = Date.parse(v.publishedAt || '');
+      const isFresh = Number.isFinite(pubMs) && (Date.now() - pubMs) < 48 * 3600 * 1000;
 
       // Video thumbnail + title
       const tdVid = document.createElement('td');
@@ -330,20 +481,8 @@
       tdFmt.appendChild(el('span', `badge ${v.isShort ? 'badge-short' : 'badge-long'}`, v.isShort ? '쇼츠' : '롱폼'));
       tr.appendChild(tdFmt);
 
-      // Metrics (with format-aware benchmark color & tooltip)
-      const bm = v.isShort
-        ? {
-            vpdWarn: 50, vpdGood: 300, vpdTip: '쇼츠 보통 50~200/일 · 우수 300+/일',
-            likeWarn: 2.5, likeGood: 6.0, likeTip: '쇼츠 보통 3~5% · 우수 6%+',
-            retWarn: 60, retGood: 95, retTip: '쇼츠 보통 65~85% · 우수 95%+',
-            subWarn: 0.2, subGood: 1.5, subTip: '쇼츠 구독 전환율 보통 0.2~0.8% · 우수 1.5%+',
-          }
-        : {
-            vpdWarn: 10, vpdGood: 50, vpdTip: '롱폼 보통 10~30/일 · 우수 50+/일',
-            likeWarn: 2.0, likeGood: 5.0, likeTip: '롱폼 보통 2~4% · 우수 5%+',
-            retWarn: 25, retGood: 45, retTip: '롱폼 보통 30~40% · 우수 45%+',
-            subWarn: 0.5, subGood: 2.5, subTip: '롱폼 구독 전환율 보통 0.5~1.5% · 우수 2.5%+',
-          };
+      // Metrics (dynamic 2-stage benchmark coloring & tooltip)
+      const bm = v.isShort ? profile.short : profile.long;
       const toneOf = (val, warn, good) => (val >= good ? 'metric-good' : val < warn ? 'metric-warn' : '');
 
       tr.appendChild(el('td', 'num', fmtNum(v.views)));
@@ -373,9 +512,15 @@
 
       const tdRet = el('td', 'num', v.avgViewPct != null ? fmtPct(v.avgViewPct, 1) : '-');
       if (v.avgViewPct != null) {
-        const cls = toneOf(Number(v.avgViewPct), bm.retWarn, bm.retGood);
-        if (cls) tdRet.classList.add(cls);
-        tdRet.title = bm.retTip;
+        const retVal = Number(v.avgViewPct);
+        if (isFresh && retVal === 0) {
+          tdRet.textContent = '집계 중';
+          tdRet.title = '공개 48시간 이내 — YouTube Analytics 집계 대기 중';
+        } else {
+          const cls = toneOf(retVal, bm.retWarn, bm.retGood);
+          if (cls && !(isFresh && cls === 'metric-warn')) tdRet.classList.add(cls);
+          tdRet.title = bm.retTip;
+        }
       }
       tr.appendChild(tdRet);
 
@@ -390,8 +535,9 @@
         if (v.views >= 20) {
           const subRate = (gained / v.views) * 100;
           const rateCls = toneOf(subRate, bm.subWarn, bm.subGood);
-          tdSub.appendChild(el('span', `metric-sub ${rateCls}`.trim(), `전환 ${subRate.toFixed(1)}%`));
-          tdSub.title = bm.subTip;
+          const appliedCls = (isFresh && rateCls === 'metric-warn') ? '' : rateCls;
+          tdSub.appendChild(el('span', `metric-sub ${appliedCls}`.trim(), isFresh && gained === 0 ? '집계 중' : `전환 ${subRate.toFixed(1)}%`));
+          tdSub.title = isFresh && gained === 0 ? '공개 48시간 이내 — 구독 증감 집계 대기 중' : bm.subTip;
         }
       } else {
         tdSub.textContent = '-';
@@ -420,6 +566,7 @@
     renderActions(data);
     renderTrendChart(data);
     renderBreakdown(data);
+    renderBenchmarks(data);
     renderVideos(data);
   }
 
