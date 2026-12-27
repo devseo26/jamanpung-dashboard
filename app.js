@@ -570,27 +570,77 @@
     renderVideos(data);
   }
 
-  unlockForm.addEventListener('submit', async (ev) => {
-    ev.preventDefault();
-    const pin = pinInput.value.trim();
-    if (!pin) return;
+  const SESSION_PIN_KEY = 'jamanpung_dash_session_pin_v1';
+  const LOCAL_PIN_KEY = 'jamanpung_dash_local_pin_v1';
+  const REMEMBER_TTL_MS = 30 * 24 * 3600 * 1000;
+  const rememberDevice = document.getElementById('rememberDevice');
+
+  function readSavedPin() {
+    try {
+      const sPin = sessionStorage.getItem(SESSION_PIN_KEY);
+      if (sPin) return { pin: sPin, persistent: false };
+    } catch { /* ignore storage restrictions */ }
+    try {
+      const raw = localStorage.getItem(LOCAL_PIN_KEY);
+      if (raw) {
+        const obj = JSON.parse(raw);
+        if (obj && typeof obj.pin === 'string' && Number(obj.expiresAt) > Date.now()) {
+          return { pin: obj.pin, persistent: true };
+        }
+        localStorage.removeItem(LOCAL_PIN_KEY);
+      }
+    } catch { /* ignore storage restrictions */ }
+    return null;
+  }
+
+  function savePin(pin, remember30d) {
+    try { sessionStorage.setItem(SESSION_PIN_KEY, pin); } catch { /* ignore */ }
+    try {
+      if (remember30d) {
+        localStorage.setItem(LOCAL_PIN_KEY, JSON.stringify({ pin, expiresAt: Date.now() + REMEMBER_TTL_MS }));
+      } else {
+        localStorage.removeItem(LOCAL_PIN_KEY);
+      }
+    } catch { /* ignore */ }
+  }
+
+  function clearSavedPins() {
+    try { sessionStorage.removeItem(SESSION_PIN_KEY); } catch { /* ignore */ }
+    try { localStorage.removeItem(LOCAL_PIN_KEY); } catch { /* ignore */ }
+  }
+
+  async function unlockWithPin(pin, remember30d, isAuto = false) {
     lockError.hidden = true;
     unlockBtn.disabled = true;
-    unlockBtn.textContent = '복호화 중...';
+    unlockBtn.textContent = isAuto ? '자동 잠금 해제 중...' : '복호화 중...';
     try {
       const data = await fetchAndDecrypt(pin);
       activePin = pin;
+      savePin(pin, remember30d);
       pinInput.value = '';
       lockScreen.hidden = true;
       appShell.hidden = false;
       renderAll(data);
+      return true;
     } catch {
-      lockError.textContent = '비밀번호가 맞지 않거나 데이터를 불러올 수 없습니다.';
-      lockError.hidden = false;
+      if (isAuto) {
+        clearSavedPins();
+      } else {
+        lockError.textContent = '비밀번호가 맞지 않거나 데이터를 불러올 수 없습니다.';
+        lockError.hidden = false;
+      }
+      return false;
     } finally {
       unlockBtn.disabled = false;
       unlockBtn.textContent = '잠금 해제';
     }
+  }
+
+  unlockForm.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const pin = pinInput.value.trim();
+    if (!pin) return;
+    await unlockWithPin(pin, Boolean(rememberDevice && rememberDevice.checked), false);
   });
 
   reloadBtn.addEventListener('click', async () => {
@@ -609,8 +659,16 @@
   lockBtn.addEventListener('click', () => {
     activePin = null;
     activeData = null;
+    clearSavedPins();
     window.location.reload();
   });
+
+  // Auto-unlock on refresh (sessionStorage) or 30-day remembered device (localStorage)
+  const saved = readSavedPin();
+  if (saved) {
+    if (rememberDevice) rememberDevice.checked = saved.persistent;
+    unlockWithPin(saved.pin, saved.persistent, true);
+  }
 
   for (const btn of document.querySelectorAll('.seg-btn')) {
     btn.addEventListener('click', () => {

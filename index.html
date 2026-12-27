@@ -20,6 +20,10 @@
         <input id="pinUser" name="username" type="text" value="jamanpung-owner" autocomplete="username" class="sr-only" readonly>
         <label class="sr-only" for="pinInput">비밀번호(PIN)</label>
         <input id="pinInput" name="password" type="password" placeholder="비밀번호(PIN) 입력" autocomplete="current-password" required autofocus>
+        <label class="remember-row" for="rememberDevice">
+          <input id="rememberDevice" type="checkbox">
+          <span>이 기기에서 30일간 잠금 해제 유지 (개인 PC·폰 전용)</span>
+        </label>
         <button id="unlockBtn" type="submit">잠금 해제</button>
       </form>
       <p id="lockError" class="lock-error" role="alert" hidden></p>
