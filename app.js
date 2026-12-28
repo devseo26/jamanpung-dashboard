@@ -115,6 +115,49 @@
     return decryptPayload(bundle, pin);
   }
 
+  function computeMedian(nums) {
+    if (!nums.length) return 0;
+    const s = nums.slice().sort((a, b) => a - b);
+    const mid = Math.floor(s.length / 2);
+    return s.length % 2 === 1 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+  }
+
+  function computeFormatBaselines(videos) {
+    const nowMs = Date.now();
+    const calc = (list) => {
+      if (!list.length) return { median: 0, mean: 0, n: 0, matureOnly: false };
+      const mature = list.filter((v) => {
+        const ms = Date.parse(v.publishedAt || '');
+        return !Number.isFinite(ms) || (nowMs - ms) >= 48 * 3600 * 1000;
+      });
+      const pool = mature.length >= 3 ? mature : list;
+      const vals = pool.map((v) => Number(v.views || 0));
+      const mean = vals.reduce((acc, x) => acc + x, 0) / vals.length;
+      return {
+        median: computeMedian(vals),
+        mean,
+        n: pool.length,
+        matureOnly: mature.length >= 3,
+      };
+    };
+    return {
+      long: calc(videos.filter((v) => !v.isShort)),
+      short: calc(videos.filter((v) => Boolean(v.isShort))),
+    };
+  }
+
+  function getOutlierInfo(v, baselines) {
+    const b = v.isShort ? baselines.short : baselines.long;
+    const fmtLabel = v.isShort ? '쇼츠' : '롱폼';
+    const ratio = b.median > 0 ? Number(v.views || 0) / b.median : null;
+    const meanRatio = b.mean > 0 ? Number(v.views || 0) / b.mean : null;
+    const basisNote = b.matureOnly ? `공개 48h+ 표본 ${b.n}편` : `전체 표본 ${b.n}편`;
+    const tip = ratio != null
+      ? `${fmtLabel} 중앙값 ${fmtNum(Math.round(b.median))}회 대비 ${ratio.toFixed(2)}x (평균 ${fmtNum(Math.round(b.mean))}회 대비 ${meanRatio != null ? `${meanRatio.toFixed(2)}x` : '-'} · ${basisNote})`
+      : '기준 표본 부족';
+    return { ratio, meanRatio, baseline: b, fmtLabel, tip };
+  }
+
   function renderKpis(data) {
     const grid = document.getElementById('kpiGrid');
     grid.replaceChildren();
@@ -127,7 +170,10 @@
     const subPct = Math.min(100, (subs / subGoal) * 100);
     const whPct = Math.min(100, (watchHours / whGoal) * 100);
 
-    const best = (data.videos || []).slice().sort((a, b) => (b.views || 0) - (a.views || 0))[0];
+    const allVideos = data.videos || [];
+    const baselines = computeFormatBaselines(allVideos);
+    const best = allVideos.slice().sort((a, b) => (b.views || 0) - (a.views || 0))[0];
+    const bestOutlier = best ? getOutlierInfo(best, baselines) : null;
     const sub28Text = ch.subsGained28d != null
       ? `28일 +${fmtNum(ch.subsGained28d)} / -${fmtNum(ch.subsLost28d || 0)} (순 ${ch.subsGained28d - (ch.subsLost28d || 0) >= 0 ? '+' : ''}${fmtNum(ch.subsGained28d - (ch.subsLost28d || 0))})`
       : null;
@@ -151,9 +197,11 @@
         bar: whPct,
       },
       {
-        label: '최고 조회 영상 (바이럴 배수)',
+        label: '최고 조회 영상 (중앙값 · 구독 배수)',
         value: best ? `${fmtNum(best.views)}회` : '-',
-        delta: best ? `${best.title.slice(0, 22)}${best.title.length > 22 ? '…' : ''} (${subs > 0 ? (best.views / subs).toFixed(1) : '-'}x)` : '영상 없음',
+        delta: best
+          ? `${best.title.slice(0, 18)}${best.title.length > 18 ? '…' : ''} · 중앙값 ${bestOutlier && bestOutlier.ratio != null ? `${bestOutlier.ratio.toFixed(1)}x` : '-'} / 구독 ${subs > 0 ? `${(best.views / subs).toFixed(1)}x` : '-'}`
+          : '영상 없음',
         bar: null,
       },
     ];
@@ -425,6 +473,7 @@
     const tbody = document.getElementById('videoTbody');
     tbody.replaceChildren();
     const all = data.videos || [];
+    const baselines = computeFormatBaselines(all);
     const filtered = all.filter((v) => {
       if (currentFilter === 'long') return !v.isShort;
       if (currentFilter === 'short') return Boolean(v.isShort);
@@ -434,6 +483,7 @@
     filtered.sort((a, b) => {
       if (currentSort === 'publishedAt') return String(b.publishedAt || '').localeCompare(String(a.publishedAt || ''));
       if (currentSort === 'views') return (b.views || 0) - (a.views || 0);
+      if (currentSort === 'outlier') return (getOutlierInfo(b, baselines).ratio ?? -1) - (getOutlierInfo(a, baselines).ratio ?? -1);
       if (currentSort === 'viewsPerDay') return (b.viewsPerDay || 0) - (a.viewsPerDay || 0);
       if (currentSort === 'engagement') return (b.engagementRate || 0) - (a.engagementRate || 0);
       if (currentSort === 'avgPct') return (b.avgViewPct || 0) - (a.avgViewPct || 0);
@@ -443,7 +493,9 @@
 
     const longs = all.filter((v) => !v.isShort).length;
     const shorts = all.filter((v) => v.isShort).length;
-    document.getElementById('videoCountSub').textContent = `총 ${all.length}편 (롱폼 ${longs} · 쇼츠 ${shorts})`;
+    const longMedTxt = baselines.long.median > 0 ? ` · 중앙값 ${fmtNum(Math.round(baselines.long.median))}회` : '';
+    const shortMedTxt = baselines.short.median > 0 ? ` · 중앙값 ${fmtNum(Math.round(baselines.short.median))}회` : '';
+    document.getElementById('videoCountSub').textContent = `총 ${all.length}편 (롱폼 ${longs}${longMedTxt} / 쇼츠 ${shorts}${shortMedTxt})`;
 
     for (const v of filtered) {
       const tr = document.createElement('tr');
@@ -486,6 +538,21 @@
       const toneOf = (val, warn, good) => (val >= good ? 'metric-good' : val < warn ? 'metric-warn' : '');
 
       tr.appendChild(el('td', 'num', fmtNum(v.views)));
+
+      const outInfo = getOutlierInfo(v, baselines);
+      const tdOut = el('td', 'num');
+      if (outInfo.ratio != null) {
+        tdOut.textContent = `${outInfo.ratio.toFixed(1)}x`;
+        const outCls = outInfo.ratio >= 2.0 ? 'metric-good' : outInfo.ratio < 0.5 ? 'metric-warn' : '';
+        if (outCls && !(isFresh && outCls === 'metric-warn')) tdOut.classList.add(outCls);
+        if (outInfo.meanRatio != null) {
+          tdOut.appendChild(el('span', 'metric-sub', `평균 ${outInfo.meanRatio.toFixed(1)}x`));
+        }
+        tdOut.title = outInfo.tip;
+      } else {
+        tdOut.textContent = '-';
+      }
+      tr.appendChild(tdOut);
 
       const tdVpd = el('td', 'num');
       if (v.viewsPerDay != null) {
