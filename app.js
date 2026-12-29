@@ -624,6 +624,114 @@
     }
   }
 
+  function renderGlossary(data) {
+    const grid = document.getElementById('glossaryGrid');
+    if (!grid) return;
+    grid.replaceChildren();
+
+    const ch = data.channel || {};
+    const subs = Number(ch.subscribers || 0);
+    const videos = data.videos || [];
+    const baselines = computeFormatBaselines(videos);
+
+    const shortTitle = (v, maxLen = 20) => {
+      if (!v || !v.title) return '대표 영상';
+      return v.title.length > maxLen ? `${v.title.slice(0, maxLen)}…` : v.title;
+    };
+
+    const bestAll = videos.slice().sort((a, b) => (b.views || 0) - (a.views || 0))[0];
+    const bestLong = videos.filter((v) => !v.isShort).sort((a, b) => (b.views || 0) - (a.views || 0))[0];
+    const bestShort = videos.filter((v) => v.isShort).sort((a, b) => (b.views || 0) - (a.views || 0))[0];
+    const bestRet = videos.filter((v) => v.avgViewPct != null && v.avgViewPct > 0).sort((a, b) => (b.avgViewPct || 0) - (a.avgViewPct || 0))[0];
+    const bestSub = videos.filter((v) => (v.subsGained || 0) > 0).sort((a, b) => (b.subsGained || 0) - (a.subsGained || 0))[0];
+
+    const longMed = Math.round(baselines.long.median);
+    const longMean = Math.round(baselines.long.mean);
+    const shortMed = Math.round(baselines.short.median);
+    const shortMean = Math.round(baselines.short.mean);
+
+    const longRatioTxt = bestLong && longMed > 0 ? `${(bestLong.views / longMed).toFixed(1)}x` : '-';
+    const shortRatioTxt = bestShort && shortMed > 0 ? `${(bestShort.views / shortMed).toFixed(1)}x` : '-';
+    const viralTxt = bestAll && subs > 0 ? `${(bestAll.views / subs).toFixed(1)}x` : '-';
+    const bestSubRateTxt = bestSub && bestSub.views > 0 ? `${((bestSub.subsGained / bestSub.views) * 100).toFixed(2)}%` : '-';
+
+    const items = [
+      {
+        title: '아웃라이어 배수 (중앙값 대비)',
+        tag: '대시보드 메인',
+        tagCls: 'badge-good',
+        formula: '영상 조회수 ÷ 같은 포맷 채널 중앙값 (공개 48h+)',
+        desc: '유튜브 조회수는 히트작 1편이 평균을 크게 끌어올리는 극단적 우편향 분포입니다. 평균 대신 붕괴점 50%인 중앙값을 쓰며, 롱폼·쇼츠 분포를 분리해 계산합니다. 2.0x 이상이면 알고리즘에 뚜렷하게 먹힌 기획입니다.',
+        example: bestLong && bestShort
+          ? `현재 롱폼 중앙값 ${fmtNum(longMed)}회(평균 ${fmtNum(longMean)}회) 기준 「${shortTitle(bestLong)}」(${fmtNum(bestLong.views)}회)은 ${longRatioTxt} 히트작입니다. 쇼츠는 중앙값 ${fmtNum(shortMed)}회(평균 ${fmtNum(shortMean)}회) 기준 「${shortTitle(bestShort)}」(${fmtNum(bestShort.views)}회)이 ${shortRatioTxt}로 가장 반응이 좋습니다.`
+          : '영상이 3편 이상 쌓이면 포맷별 중앙값 대비 실제 해석 예시가 자동 표시됩니다.',
+      },
+      {
+        title: '바이럴 배수 (구독자 대비)',
+        tag: '대시보드 보조',
+        tagCls: 'badge-info',
+        formula: '영상 조회수 ÷ 현재 채널 구독자 수',
+        desc: '내 구독자 규모 대비 비구독자(추천 피드)로 몇 배나 멀리 퍼졌는지 보는 지표입니다. 구독자 1,000명 미만 초기엔 분모가 작아 50~100x로 높게 나오므로 아웃라이어 배수를 우선 보고, 1만+ 중형(롱폼 중위 0.15~0.35x)·대형(0.08~0.25x) 구간부터 본격적으로 씁니다.',
+        example: bestAll && subs > 0
+          ? `현재 구독자 ${fmtNum(subs)}명 기준 최고 영상 「${shortTitle(bestAll)}」(${fmtNum(bestAll.views)}회)은 ${viralTxt}입니다. 초기 구간이므로 숫자 자체보다 이 영상의 중앙값 배수(${bestAll.isShort ? shortRatioTxt : longRatioTxt})와 구독 전환을 함께 해석합니다.`
+          : '구독자와 영상 데이터가 모이면 자동 계산됩니다.',
+      },
+      {
+        title: '시청 지속률 · 초반 100% 초과 원리',
+        tag: '대시보드 + Studio',
+        tagCls: 'badge-long',
+        formula: '평균 시청 시간 ÷ 영상 전체 길이 (%)',
+        desc: '시청자가 영상을 끝까지 얼마나 오래 봤는지 보여줍니다. YouTube Studio 쇼츠 그래프 초반(0:00~0:04)이 100%를 넘는 이유는 계산식이 (해당 1초 재생 수 ÷ 유효 조회수)여서, 끝까지 본 뒤 자동 루프(반복 재생)와 되감기가 합쳐지기 때문입니다.',
+        example: bestRet
+          ? `현재 채널 최고 지속률은 「${shortTitle(bestRet)}」의 ${fmtPct(bestRet.avgViewPct, 1)}입니다. 롱폼은 40%+면 우수(50%+ 최상위), 쇼츠는 70%+면 양호·100%+면 반복 시청(루프)이 활발한 상태입니다.`
+          : 'Analytics 집계가 쌓이면 최고 지속률 영상 예시가 자동 표시됩니다.',
+      },
+      {
+        title: '구독 전환율 · 좋아요율 · 일평균 속도',
+        tag: '대시보드 성장 지표',
+        tagCls: 'badge-good',
+        formula: '구독 전환율 = 순 신규 구독 ÷ 조회수 × 100',
+        desc: '조회수가 실제 팬(구독자)으로 바뀐 비율입니다. 같은 1,500회라도 구독자가 0명 붙는 영상과 3명 붙는 영상은 기획력이 완전히 다릅니다. 좋아요율은 영상 만족도, 일평균 속도는 게시 후 추천 탄력을 뜻합니다.',
+        example: bestSub
+          ? `현재 구독 유입 최다 영상은 「${shortTitle(bestSub)}」(+${fmtNum(bestSub.subsGained)}명 · 전환율 ${bestSubRateTxt})입니다. 롱폼은 1.0%+, 쇼츠는 0.15%+면 구독 전환이 매우 좋은 편입니다.`
+          : '구독 증감 데이터가 집계되면 대표 영상 예시가 자동 표시됩니다.',
+      },
+      {
+        title: '유효 조회수 · 순 시청자 (Studio)',
+        tag: 'YouTube Studio 전용',
+        tagCls: 'badge-short',
+        formula: '1인당 평균 시청 = 유효 조회수 ÷ 순 시청자',
+        desc: '유효 조회수(Engaged Views)는 피드를 0.1초 스쳐간 단순 노출을 빼고, 실제로 멈춰 몇 초 이상 본 진짜 조회수(수익화 기준)입니다. 순 시청자는 중복을 뺀 고유 사람 수입니다.',
+        example: '실제 예시(49초 쇼츠): 전체 노출 조회수 1,435회 중 유효 조회수 628회 · 순 시청자 603명 → 1인당 평균 1.04회 시청. 겉보기 조회수보다 유효 조회수 비율이 높을수록 실제 팬층에 가깝습니다.',
+      },
+      {
+        title: '계속 시청함(참여도) · 하이프 (Studio)',
+        tag: 'YouTube Studio 전용',
+        tagCls: 'badge-short',
+        formula: '계속 시청함(%) = 피드에서 안 넘기고 본 비율',
+        desc: '쇼츠 알고리즘 1순위 지표입니다. 50% 미만이면 초반 3초 훅(첫 장면·소리) 보완이 필요하고, 60%+ 양호 · 70%+면 대량 노출 구간입니다. 하이프(Hype)는 공개 첫 7일간 시청자 응원 점수 기능으로 구독자 500명+ 구간부터 본격 활성화됩니다(초기 0 정상).',
+        example: '실제 예시(49초 쇼츠): 계속 시청함 46.9% / 이탈함 53.1% → 초반 3초 이탈이 절반 이상이므로 20~35초 압축과 0초 음성·장면 훅 강화가 가장 빠른 개선 레버입니다.',
+      },
+    ];
+
+    for (const item of items) {
+      const card = el('article', 'glossary-card');
+      const head = el('div', 'glossary-head');
+      head.appendChild(el('div', 'glossary-title', item.title));
+      head.appendChild(el('span', `badge ${item.tagCls}`, item.tag));
+      card.appendChild(head);
+      card.appendChild(el('div', 'glossary-formula', item.formula));
+      card.appendChild(el('p', 'glossary-desc', item.desc));
+
+      const exBox = el('div', 'glossary-example');
+      exBox.appendChild(el('span', 'glossary-example-label', '실제 예시 해석'));
+      exBox.appendChild(document.createTextNode(item.example));
+      card.appendChild(exBox);
+
+      grid.appendChild(card);
+    }
+  }
+
   function renderAll(data) {
     activeData = data;
     document.getElementById('channelName').textContent = (data.channel && data.channel.title) || '자전거로 만나는 풍경';
@@ -635,6 +743,7 @@
     renderBreakdown(data);
     renderBenchmarks(data);
     renderVideos(data);
+    renderGlossary(data);
   }
 
   const SESSION_PIN_KEY = 'jamanpung_dash_session_pin_v1';

@@ -560,6 +560,71 @@ html, body {
   font-weight: 400;
 }
 
+.glossary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.glossary-card {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.glossary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.glossary-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.glossary-formula {
+  font-size: 11px;
+  color: #93c5fd;
+  background: rgba(70, 136, 194, 0.14);
+  border: 1px solid rgba(70, 136, 194, 0.28);
+  border-radius: 6px;
+  padding: 4px 8px;
+  width: fit-content;
+}
+
+.glossary-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: #cbd5e1;
+}
+
+.glossary-example {
+  background: rgba(15, 23, 42, 0.65);
+  border-left: 3px solid var(--green);
+  border-radius: 8px;
+  padding: 9px 11px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text);
+}
+
+.glossary-example-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  color: #86efac;
+  margin-bottom: 3px;
+}
+
 .footer {
   text-align: center;
   font-size: 11px;
@@ -572,4 +637,5 @@ html, body {
   .action-list { grid-template-columns: 1fr; }
   .two-col { grid-template-columns: 1fr; }
   .bench-grid { grid-template-columns: 1fr; }
+  .glossary-grid { grid-template-columns: 1fr; }
 }
