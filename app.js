@@ -248,43 +248,85 @@
       box.appendChild(el('p', 'panel-sub', '스냅샷이 2일 이상 쌓이면 일별 조회수 그래프가 표시됩니다.'));
       return;
     }
-    const W = 540;
-    const H = 170;
-    const pad = { l: 48, r: 16, t: 16, b: 28 };
+    const W = 420;
+    const H = 220;
+    const pad = { l: 64, r: 22, t: 26, b: 40 };
     const vals = hist.map((h) => Number(h.totalViews || 0));
     const minV = Math.min(...vals);
     const maxV = Math.max(...vals);
     const span = Math.max(1, maxV - minV);
 
-    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', height: '170', role: 'img', 'aria-label': '누적 조회수 추이 차트' });
+    const fmtAxisY = (n) => {
+      if (n >= 100000) return `${(n / 10000).toFixed(1)}만`;
+      return fmtNum(n);
+    };
+
+    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', role: 'img', 'aria-label': '누적 조회수 추이 차트' });
     const pts = hist.map((h, i) => {
       const x = pad.l + (i / (hist.length - 1)) * (W - pad.l - pad.r);
       const y = H - pad.b - ((Number(h.totalViews || 0) - minV) / span) * (H - pad.t - pad.b);
       return { x, y, date: String(h.date || '').slice(5), val: Number(h.totalViews || 0) };
     });
 
-    // Horizontal guide lines
+    // Horizontal guide lines + high-contrast Y-axis labels
     for (let g = 0; g <= 2; g += 1) {
       const gy = pad.t + (g / 2) * (H - pad.t - pad.b);
       const gv = Math.round(maxV - (g / 2) * span);
-      svg.appendChild(svgEl('line', { x1: pad.l, y1: gy, x2: W - pad.r, y2: gy, stroke: 'rgba(148,163,184,0.16)', 'stroke-width': 1 }));
-      const lbl = svgEl('text', { x: pad.l - 6, y: gy + 4, fill: '#94a3b8', 'font-size': 10, 'text-anchor': 'end' });
-      lbl.textContent = fmtNum(gv);
+      svg.appendChild(svgEl('line', { x1: pad.l, y1: gy, x2: W - pad.r, y2: gy, stroke: 'rgba(148,163,184,0.22)', 'stroke-width': 1 }));
+      const lbl = svgEl('text', {
+        x: pad.l - 10,
+        y: gy + 5,
+        fill: '#cbd5e1',
+        'font-size': 14,
+        'font-weight': 600,
+        'text-anchor': 'end',
+      });
+      lbl.textContent = fmtAxisY(gv);
       svg.appendChild(lbl);
     }
 
     const linePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
     const areaPath = `${linePath} L ${pts[pts.length - 1].x.toFixed(1)} ${H - pad.b} L ${pts[0].x.toFixed(1)} ${H - pad.b} Z`;
-    svg.appendChild(svgEl('path', { d: areaPath, fill: 'rgba(70,136,194,0.22)' }));
-    svg.appendChild(svgEl('path', { d: linePath, fill: 'none', stroke: '#4688c2', 'stroke-width': 2.5 }));
+    svg.appendChild(svgEl('path', { d: areaPath, fill: 'rgba(70,136,194,0.24)' }));
+    svg.appendChild(svgEl('path', { d: linePath, fill: 'none', stroke: '#58a6ff', 'stroke-width': 3, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
 
-    const step = Math.max(1, Math.ceil(pts.length / 6));
+    // Show up to 4 cleanly spaced X-axis dates (always include first & last without collision)
+    const maxLabels = Math.min(4, pts.length);
+    const labelIdx = new Set([0, pts.length - 1]);
+    if (maxLabels > 2) {
+      for (let k = 1; k < maxLabels - 1; k += 1) {
+        const idx = Math.round((k * (pts.length - 1)) / (maxLabels - 1));
+        if (idx > 0 && idx < pts.length - 1) labelIdx.add(idx);
+      }
+    }
+
     pts.forEach((p, i) => {
-      svg.appendChild(svgEl('circle', { cx: p.x, cy: p.y, r: 3.5, fill: '#93c5fd' }));
-      if (i % step === 0 || i === pts.length - 1) {
-        const tx = svgEl('text', { x: p.x, y: H - 8, fill: '#94a3b8', 'font-size': 10, 'text-anchor': 'middle' });
+      const isLast = i === pts.length - 1;
+      svg.appendChild(svgEl('circle', { cx: p.x, cy: p.y, r: isLast ? 5 : 4, fill: isLast ? '#f8fafc' : '#93c5fd', stroke: '#4688c2', 'stroke-width': isLast ? 2 : 0 }));
+      if (labelIdx.has(i)) {
+        const anchor = i === 0 ? 'start' : isLast ? 'end' : 'middle';
+        const tx = svgEl('text', {
+          x: p.x,
+          y: H - 10,
+          fill: '#cbd5e1',
+          'font-size': 14,
+          'font-weight': 600,
+          'text-anchor': anchor,
+        });
         tx.textContent = p.date;
         svg.appendChild(tx);
+      }
+      if (isLast) {
+        const valLbl = svgEl('text', {
+          x: p.x,
+          y: Math.max(15, p.y - 10),
+          fill: '#93c5fd',
+          'font-size': 13.5,
+          'font-weight': 700,
+          'text-anchor': 'end',
+        });
+        valLbl.textContent = fmtNum(p.val);
+        svg.appendChild(valLbl);
       }
     });
     box.appendChild(svg);
