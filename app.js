@@ -657,77 +657,106 @@
 
     const items = [
       {
-        title: '아웃라이어 배수 (중앙값 대비)',
-        tag: '대시보드 메인',
+        title: '아웃라이어 배수 (중앙값)',
+        tag: '핵심',
         tagCls: 'badge-good',
-        formula: '영상 조회수 ÷ 같은 포맷 채널 중앙값 (공개 48h+)',
-        desc: '유튜브 조회수는 히트작 1편이 평균을 크게 끌어올리는 극단적 우편향 분포입니다. 평균 대신 붕괴점 50%인 중앙값을 쓰며, 롱폼·쇼츠 분포를 분리해 계산합니다. 2.0x 이상이면 알고리즘에 뚜렷하게 먹힌 기획입니다.',
+        oneLiner: '내 평소 영상(중앙값) 대비 몇 배 터졌는지',
+        liveChip: bestLong && bestShort
+          ? `지금 롱폼 최고 ${longRatioTxt} · 쇼츠 최고 ${shortRatioTxt}`
+          : '표본 수집 중',
+        formula: '조회수 ÷ 같은 포맷 채널 중앙값 (48h+)',
+        desc: '대박 1편에 흔들리는 평균 대신 중앙값을 씁니다. 롱폼·쇼츠를 따로 계산하며 2.0x 이상이면 알고리즘 히트입니다.',
         example: bestLong && bestShort
-          ? `현재 롱폼 중앙값 ${fmtNum(longMed)}회(평균 ${fmtNum(longMean)}회) 기준 「${shortTitle(bestLong)}」(${fmtNum(bestLong.views)}회)은 ${longRatioTxt} 히트작입니다. 쇼츠는 중앙값 ${fmtNum(shortMed)}회(평균 ${fmtNum(shortMean)}회) 기준 「${shortTitle(bestShort)}」(${fmtNum(bestShort.views)}회)이 ${shortRatioTxt}로 가장 반응이 좋습니다.`
-          : '영상이 3편 이상 쌓이면 포맷별 중앙값 대비 실제 해석 예시가 자동 표시됩니다.',
+          ? `롱폼 중앙값 ${fmtNum(longMed)}회 기준 「${shortTitle(bestLong, 16)}」 ${longRatioTxt} / 쇼츠 중앙값 ${fmtNum(shortMed)}회 기준 「${shortTitle(bestShort, 16)}」 ${shortRatioTxt}`
+          : '영상 3편 이상 쌓이면 자동 계산됩니다.',
       },
       {
-        title: '바이럴 배수 (구독자 대비)',
-        tag: '대시보드 보조',
+        title: '바이럴 배수 (구독자)',
+        tag: '보조',
         tagCls: 'badge-info',
-        formula: '영상 조회수 ÷ 현재 채널 구독자 수',
-        desc: '내 구독자 규모 대비 비구독자(추천 피드)로 몇 배나 멀리 퍼졌는지 보는 지표입니다. 구독자 1,000명 미만 초기엔 분모가 작아 50~100x로 높게 나오므로 아웃라이어 배수를 우선 보고, 1만+ 중형(롱폼 중위 0.15~0.35x)·대형(0.08~0.25x) 구간부터 본격적으로 씁니다.',
+        oneLiner: '구독자 수 대비 외부로 몇 배 퍼졌는지',
+        liveChip: bestAll && subs > 0 ? `지금 최고 ${viralTxt} (구독 ${fmtNum(subs)}명)` : '집계 중',
+        formula: '조회수 ÷ 현재 구독자 수',
+        desc: '구독자 1,000명 미만 초기엔 높게 튀므로 아웃라이어를 우선 봅니다. 중형(1만+) 롱폼 정상은 0.15~0.35x입니다.',
         example: bestAll && subs > 0
-          ? `현재 구독자 ${fmtNum(subs)}명 기준 최고 영상 「${shortTitle(bestAll)}」(${fmtNum(bestAll.views)}회)은 ${viralTxt}입니다. 초기 구간이므로 숫자 자체보다 이 영상의 중앙값 배수(${bestAll.isShort ? shortRatioTxt : longRatioTxt})와 구독 전환을 함께 해석합니다.`
-          : '구독자와 영상 데이터가 모이면 자동 계산됩니다.',
+          ? `「${shortTitle(bestAll, 16)}」 ${fmtNum(bestAll.views)}회 ÷ ${fmtNum(subs)}명 = ${viralTxt} (초기엔 중앙값 배수와 함께 확인)`
+          : '구독자·영상 집계 후 자동 표시됩니다.',
       },
       {
-        title: '시청 지속률 · 초반 100% 초과 원리',
-        tag: '대시보드 + Studio',
+        title: '시청 지속률 · 100% 초과',
+        tag: '유지력',
         tagCls: 'badge-long',
-        formula: '평균 시청 시간 ÷ 영상 전체 길이 (%)',
-        desc: '시청자가 영상을 끝까지 얼마나 오래 봤는지 보여줍니다. YouTube Studio 쇼츠 그래프 초반(0:00~0:04)이 100%를 넘는 이유는 계산식이 (해당 1초 재생 수 ÷ 유효 조회수)여서, 끝까지 본 뒤 자동 루프(반복 재생)와 되감기가 합쳐지기 때문입니다.',
+        oneLiner: '끝까지 본 비율 (쇼츠는 반복 재생 시 100%+)',
+        liveChip: bestRet ? `지금 최고 ${fmtPct(bestRet.avgViewPct, 1)}` : '집계 중',
+        formula: '평균 시청 시간 ÷ 영상 길이 (%)',
+        desc: '쇼츠는 끝나면 0초부터 자동 반복(루프)되므로, 다시 본 횟수가 더해져 초반이나 전체가 100%를 넘을 수 있습니다.',
         example: bestRet
-          ? `현재 채널 최고 지속률은 「${shortTitle(bestRet)}」의 ${fmtPct(bestRet.avgViewPct, 1)}입니다. 롱폼은 40%+면 우수(50%+ 최상위), 쇼츠는 70%+면 양호·100%+면 반복 시청(루프)이 활발한 상태입니다.`
-          : 'Analytics 집계가 쌓이면 최고 지속률 영상 예시가 자동 표시됩니다.',
+          ? `현재 1위 「${shortTitle(bestRet, 16)}」 ${fmtPct(bestRet.avgViewPct, 1)} (롱폼 40%+ 우수 · 쇼츠 70%+ 양호 · 100%+ 루프 활발)`
+          : 'Analytics 집계 후 자동 표시됩니다.',
       },
       {
-        title: '구독 전환율 · 좋아요율 · 일평균 속도',
-        tag: '대시보드 성장 지표',
+        title: '구독 전환율 · 속도/일',
+        tag: '성장',
         tagCls: 'badge-good',
-        formula: '구독 전환율 = 순 신규 구독 ÷ 조회수 × 100',
-        desc: '조회수가 실제 팬(구독자)으로 바뀐 비율입니다. 같은 1,500회라도 구독자가 0명 붙는 영상과 3명 붙는 영상은 기획력이 완전히 다릅니다. 좋아요율은 영상 만족도, 일평균 속도는 게시 후 추천 탄력을 뜻합니다.',
+        oneLiner: '조회수가 실제 구독자로 바뀐 비율',
+        liveChip: bestSub ? `최다 유입 +${fmtNum(bestSub.subsGained)}명 (${bestSubRateTxt})` : '집계 중',
+        formula: '신규 구독 ÷ 조회수 × 100',
+        desc: '조회수만 높고 구독이 안 붙는 영상과 진짜 팬을 데려오는 영상을 가르는 지표입니다.',
         example: bestSub
-          ? `현재 구독 유입 최다 영상은 「${shortTitle(bestSub)}」(+${fmtNum(bestSub.subsGained)}명 · 전환율 ${bestSubRateTxt})입니다. 롱폼은 1.0%+, 쇼츠는 0.15%+면 구독 전환이 매우 좋은 편입니다.`
-          : '구독 증감 데이터가 집계되면 대표 영상 예시가 자동 표시됩니다.',
+          ? `1위 「${shortTitle(bestSub, 16)}」 +${fmtNum(bestSub.subsGained)}명 (${bestSubRateTxt} · 롱폼 1%+ / 쇼츠 0.15%+ 우수)`
+          : '구독 증감 집계 후 자동 표시됩니다.',
       },
       {
-        title: '유효 조회수 · 순 시청자 (Studio)',
-        tag: 'YouTube Studio 전용',
+        title: '유효 조회수 · 순 시청자',
+        tag: 'Studio 앱',
         tagCls: 'badge-short',
-        formula: '1인당 평균 시청 = 유효 조회수 ÷ 순 시청자',
-        desc: '유효 조회수(Engaged Views)는 피드를 0.1초 스쳐간 단순 노출을 빼고, 실제로 멈춰 몇 초 이상 본 진짜 조회수(수익화 기준)입니다. 순 시청자는 중복을 뺀 고유 사람 수입니다.',
-        example: '실제 예시(49초 쇼츠): 전체 노출 조회수 1,435회 중 유효 조회수 628회 · 순 시청자 603명 → 1인당 평균 1.04회 시청. 겉보기 조회수보다 유효 조회수 비율이 높을수록 실제 팬층에 가깝습니다.',
+        oneLiner: '스쳐간 노출 뺀 진짜 시청 수와 고유 사람 수',
+        liveChip: '예시: 유효 628 ÷ 순 603 = 1인당 1.04회',
+        formula: '반복 시청률 = 유효 조회수 ÷ 순 시청자',
+        desc: '피드에서 0.1초 넘긴 조회수를 제외하고 실제로 멈춰 본 진짜 조회수(수익화 기준)입니다.',
+        example: '49초 쇼츠 기준 노출 1,435회 중 유효 628회 · 순 603명 → 겉보기보다 유효 조회수가 진짜 성과입니다.',
       },
       {
-        title: '계속 시청함(참여도) · 하이프 (Studio)',
-        tag: 'YouTube Studio 전용',
+        title: '계속 시청함 · 하이프',
+        tag: 'Studio 앱',
         tagCls: 'badge-short',
-        formula: '계속 시청함(%) = 피드에서 안 넘기고 본 비율',
-        desc: '쇼츠 알고리즘 1순위 지표입니다. 50% 미만이면 초반 3초 훅(첫 장면·소리) 보완이 필요하고, 60%+ 양호 · 70%+면 대량 노출 구간입니다. 하이프(Hype)는 공개 첫 7일간 시청자 응원 점수 기능으로 구독자 500명+ 구간부터 본격 활성화됩니다(초기 0 정상).',
-        example: '실제 예시(49초 쇼츠): 계속 시청함 46.9% / 이탈함 53.1% → 초반 3초 이탈이 절반 이상이므로 20~35초 압축과 0초 음성·장면 훅 강화가 가장 빠른 개선 레버입니다.',
+        oneLiner: '쇼츠 안 넘기고 멈춰 본 비율 (목표 60%+)',
+        liveChip: '목표: 60%+ 양호 · 70%+ 확장',
+        formula: '계속 시청함(%) = 100% − 이탈함(%)',
+        desc: '쇼츠 알고리즘 1순위 지표입니다. 50% 미만이면 초반 3초 훅 보완이 핵심입니다. 하이프는 구독자 500명+ 응원 기능이라 초기 0이 정상입니다.',
+        example: '49초 쇼츠 46.9% / 이탈 53.1% → 0초 음성 훅 + 20~35초 압축이 가장 빠른 개선 레버입니다.',
       },
     ];
 
     for (const item of items) {
-      const card = el('article', 'glossary-card');
+      const card = document.createElement('details');
+      card.className = 'glossary-card';
+
+      const summary = document.createElement('summary');
+      summary.className = 'glossary-summary';
+
       const head = el('div', 'glossary-head');
-      head.appendChild(el('div', 'glossary-title', item.title));
-      head.appendChild(el('span', `badge ${item.tagCls}`, item.tag));
-      card.appendChild(head);
-      card.appendChild(el('div', 'glossary-formula', item.formula));
-      card.appendChild(el('p', 'glossary-desc', item.desc));
+      const titleRow = el('div', 'glossary-title-row');
+      titleRow.appendChild(el('span', 'glossary-title', item.title));
+      titleRow.appendChild(el('span', `badge ${item.tagCls}`, item.tag));
+      head.appendChild(titleRow);
+      head.appendChild(el('span', 'glossary-chevron', '▼'));
+      summary.appendChild(head);
+
+      summary.appendChild(el('p', 'glossary-one-liner', item.oneLiner));
+      summary.appendChild(el('div', 'glossary-live-chip', item.liveChip));
+      card.appendChild(summary);
+
+      const body = el('div', 'glossary-body');
+      body.appendChild(el('div', 'glossary-formula', item.formula));
+      body.appendChild(el('p', 'glossary-desc', item.desc));
 
       const exBox = el('div', 'glossary-example');
-      exBox.appendChild(el('span', 'glossary-example-label', '실제 예시 해석'));
+      exBox.appendChild(el('span', 'glossary-example-label', '우리 채널 해석'));
       exBox.appendChild(document.createTextNode(item.example));
-      card.appendChild(exBox);
+      body.appendChild(exBox);
 
+      card.appendChild(body);
       grid.appendChild(card);
     }
   }
