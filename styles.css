@@ -321,6 +321,18 @@ html, body {
   min-height: 225px;
 }
 
+.trend-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.trend-range-select {
+  padding: 6px 10px;
+  font-size: 13px;
+}
+
 .chart-box svg {
   display: block;
   width: 100%;
@@ -373,6 +385,13 @@ html, body {
   font-size: 12.5px;
   line-height: 1.45;
   color: #cbd5e1;
+}
+
+.chart-note {
+  margin-top: 4px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--muted);
 }
 
 .breakdown-box {

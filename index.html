@@ -58,9 +58,20 @@
 
     <section class="two-col">
       <article class="panel">
-        <div class="panel-head">
-          <h2>조회수 추이 (일별 · 누적)</h2>
-          <span id="trendSub" class="panel-sub">최근 스냅샷</span>
+        <div class="panel-head wrap-head">
+          <div>
+            <h2>조회수 추이 (일별 · 누적)</h2>
+            <span id="trendSub" class="panel-sub">최근 스냅샷</span>
+          </div>
+          <div class="trend-controls">
+            <div class="seg-group" role="tablist" aria-label="조회수 추이 집계 단위">
+              <button type="button" class="seg-btn active" data-trend-unit="day">일별</button>
+              <button type="button" class="seg-btn" data-trend-unit="week">주별</button>
+              <button type="button" class="seg-btn" data-trend-unit="month">월별</button>
+            </div>
+            <label class="sr-only" for="trendRangeSelect">조회 기간</label>
+            <select id="trendRangeSelect" class="sort-select trend-range-select"></select>
+          </div>
         </div>
         <div id="trendChart" class="chart-box"></div>
       </article>

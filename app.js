@@ -16,6 +16,28 @@
   let activeData = null;
   let currentFilter = 'all';
   let currentSort = 'publishedAt';
+  let currentTrendUnit = 'day';
+  let currentTrendLimit = 14; // 0 = 전체 기간
+
+  const TREND_RANGE_OPTIONS = {
+    day: [
+      { value: 14, label: '최근 14일' },
+      { value: 30, label: '최근 30일' },
+      { value: 60, label: '최근 60일' },
+      { value: 0, label: '전체 기간' },
+    ],
+    week: [
+      { value: 12, label: '최근 12주' },
+      { value: 26, label: '최근 26주' },
+      { value: 52, label: '최근 52주' },
+      { value: 0, label: '전체 기간' },
+    ],
+    month: [
+      { value: 12, label: '최근 12개월' },
+      { value: 24, label: '최근 24개월' },
+      { value: 0, label: '전체 기간' },
+    ],
+  };
 
   const lockScreen = document.getElementById('lockScreen');
   const appShell = document.getElementById('appShell');
@@ -26,6 +48,24 @@
   const reloadBtn = document.getElementById('reloadBtn');
   const lockBtn = document.getElementById('lockBtn');
   const sortSelect = document.getElementById('sortSelect');
+  const trendRangeSelect = document.getElementById('trendRangeSelect');
+
+  function syncTrendRangeOptions(unit, keepSelection = false) {
+    if (!trendRangeSelect) return;
+    const opts = TREND_RANGE_OPTIONS[unit] || TREND_RANGE_OPTIONS.day;
+    const prevVal = Number(trendRangeSelect.value);
+    const hasPrev = keepSelection && opts.some((o) => o.value === prevVal);
+    currentTrendLimit = hasPrev ? prevVal : opts[0].value;
+    trendRangeSelect.replaceChildren();
+    for (const o of opts) {
+      const optEl = document.createElement('option');
+      optEl.value = String(o.value);
+      optEl.textContent = o.label;
+      if (o.value === currentTrendLimit) optEl.selected = true;
+      trendRangeSelect.appendChild(optEl);
+    }
+  }
+  syncTrendRangeOptions(currentTrendUnit, false);
 
   function el(tag, cls, text) {
     const node = document.createElement(tag);
@@ -239,34 +279,123 @@
     }
   }
 
+  function getWeekStartDateStr(dateStr) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || ''));
+    if (!m) return String(dateStr || '');
+    const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+    const offset = (d.getUTCDay() + 6) % 7; // Monday = 0
+    d.setUTCDate(d.getUTCDate() - offset);
+    const y = d.getUTCFullYear();
+    const mo = String(d.getUTCMonth() + 1).padStart(2, '0');
+    const da = String(d.getUTCDate()).padStart(2, '0');
+    return `${y}-${mo}-${da}`;
+  }
+
+  function buildTrendSeries(hist, unit, updatedDate, limit) {
+    const clean = hist
+      .map((h) => ({
+        date: String(h.date || ''),
+        total: Number.isFinite(Number(h.totalViews)) ? Number(h.totalViews) : 0,
+      }))
+      .filter((h) => h.date)
+      .sort((a, b) => a.date.localeCompare(b.date));
+
+    if (!clean.length) return { series: [], totalCount: 0 };
+
+    const sliceByLimit = (arr) => {
+      const lim = Number(limit);
+      return Number.isFinite(lim) && lim > 0 ? arr.slice(-lim) : arr;
+    };
+
+    if (unit === 'day') {
+      const full = clean.map((item, i) => ({
+        key: item.date,
+        label: item.date.slice(5),
+        fullLabel: item.date,
+        total: item.total,
+        daily: i > 0 ? Math.max(0, item.total - clean[i - 1].total) : null,
+        isInProgress: i === clean.length - 1 && Boolean(updatedDate) && item.date === updatedDate,
+        note: i === 0 ? '기준일' : '',
+      }));
+      return { series: sliceByLimit(full), totalCount: full.length };
+    }
+
+    const buckets = [];
+    const byKey = new Map();
+    for (const item of clean) {
+      const key = unit === 'week' ? getWeekStartDateStr(item.date) : item.date.slice(0, 7);
+      let b = byKey.get(key);
+      if (!b) {
+        b = { key, items: [] };
+        byKey.set(key, b);
+        buckets.push(b);
+      }
+      b.items.push(item);
+    }
+
+    const currentKey = updatedDate
+      ? (unit === 'week' ? getWeekStartDateStr(updatedDate) : updatedDate.slice(0, 7))
+      : '';
+
+    const full = buckets.map((b, idx) => {
+      const first = b.items[0];
+      const last = b.items[b.items.length - 1];
+      let inc = null;
+      let note = '';
+      if (idx > 0) {
+        const prevLast = buckets[idx - 1].items[buckets[idx - 1].items.length - 1];
+        inc = Math.max(0, last.total - prevLast.total);
+      } else if (b.items.length >= 2) {
+        inc = Math.max(0, last.total - first.total);
+        note = `${first.date.slice(5)}~${last.date.slice(5)} 부분 집계`;
+      } else {
+        note = '기준 구간';
+      }
+      const label = unit === 'week'
+        ? `${b.key.slice(5).replace('-', '/')}주`
+        : `${b.key.slice(2, 4)}.${b.key.slice(5, 7)}`;
+      const fullLabel = unit === 'week'
+        ? `${b.key} 주간 (${first.date.slice(5)}~${last.date.slice(5)})`
+        : `${b.key} 월간 (${first.date.slice(5)}~${last.date.slice(5)})`;
+      const isInProgress = idx === buckets.length - 1 && Boolean(currentKey) && b.key === currentKey;
+      return {
+        key: b.key,
+        label,
+        fullLabel,
+        total: last.total,
+        daily: inc,
+        isInProgress,
+        note,
+      };
+    });
+
+    return { series: sliceByLimit(full), totalCount: full.length };
+  }
+
   function renderTrendChart(data) {
     const box = document.getElementById('trendChart');
     box.replaceChildren();
     const hist = Array.isArray(data.history) ? data.history : [];
-    document.getElementById('trendSub').textContent = `최근 ${hist.length}일 스냅샷`;
-    if (hist.length < 2) {
+    const unit = currentTrendUnit;
+    const unitMeta = unit === 'week'
+      ? { name: '주별', suffix: '주', countUnit: '주', inProg: '이번 주 진행중' }
+      : unit === 'month'
+        ? { name: '월별', suffix: '월', countUnit: '개월', inProg: '이번 달 진행중' }
+        : { name: '일별', suffix: '일', countUnit: '일', inProg: '오늘 진행중' };
+
+    const updatedDate = String(data.updatedAtKst || '').slice(0, 10);
+    const { series, totalCount } = buildTrendSeries(hist, unit, updatedDate, currentTrendLimit);
+
+    const rangeNote = currentTrendLimit === 0
+      ? `전체 ${series.length}${unitMeta.countUnit}`
+      : (totalCount > series.length ? `최근 ${series.length}/${totalCount}${unitMeta.countUnit}` : `최근 ${series.length}${unitMeta.countUnit}`);
+    document.getElementById('trendSub').textContent =
+      `${rangeNote} · 실시간 공개 조회수(KST) 기준`;
+
+    if (hist.length < 2 || series.length < 1) {
       box.appendChild(el('p', 'panel-sub', '스냅샷이 2일 이상 쌓이면 일별 · 누적 조회수 그래프가 표시됩니다.'));
       return;
     }
-
-    const updatedDate = String(data.updatedAtKst || '').slice(0, 10);
-    const series = hist.map((h, i) => {
-      const total = Number(h.totalViews);
-      const safeTotal = Number.isFinite(total) ? total : 0;
-      const prevTotal = i > 0 && Number.isFinite(Number(hist[i - 1].totalViews))
-        ? Number(hist[i - 1].totalViews)
-        : null;
-      const daily = prevTotal !== null ? Math.max(0, safeTotal - prevTotal) : null;
-      const fullDate = String(h.date || '');
-      const isInProgress = i === hist.length - 1 && updatedDate && fullDate === updatedDate;
-      return {
-        fullDate,
-        date: fullDate.slice(5),
-        total: safeTotal,
-        daily,
-        isInProgress,
-      };
-    });
 
     const dailyVals = series.map((s) => s.daily).filter((v) => v !== null);
     const maxDailyRaw = dailyVals.length ? Math.max(...dailyVals) : 100;
@@ -275,7 +404,8 @@
       if (val <= 500) return 100;
       if (val <= 2000) return 500;
       if (val <= 10000) return 1000;
-      return 5000;
+      if (val <= 50000) return 5000;
+      return 10000;
     };
     const dStep = niceStep(maxDailyRaw);
     const maxDaily = Math.max(dStep, Math.ceil((maxDailyRaw * 1.25) / dStep) * dStep);
@@ -304,10 +434,10 @@
       item.appendChild(el('span', '', label));
       legend.appendChild(item);
     };
-    addLegend('swatch-bar', '일별 순증 (좌축)');
+    addLegend('swatch-bar', `${unitMeta.name} 순증 (좌축)`);
     addLegend('swatch-line', '누적 조회수 (우축)');
     if (series[series.length - 1].isInProgress) {
-      addLegend('swatch-dash', '오늘 진행중');
+      addLegend('swatch-dash', unitMeta.inProg);
     }
     box.appendChild(legend);
 
@@ -317,16 +447,17 @@
     const plotW = W - pad.l - pad.r;
     const plotH = H - pad.t - pad.b;
     const slotW = plotW / series.length;
-    const barW = Math.min(34, Math.max(10, slotW * 0.54));
+    const barW = Math.min(44, Math.max(3.5, slotW * (series.length > 20 ? 0.64 : 0.50)));
+    const denseMode = series.length > 20;
 
     const svg = svgEl('svg', {
       viewBox: `0 0 ${W} ${H}`,
       width: '100%',
       role: 'img',
-      'aria-label': '일별 순증 막대와 누적 조회수 꺾은선 이중축 차트',
+      'aria-label': `${unitMeta.name} 순증 막대와 누적 조회수 꺾은선 이중축 차트`,
     });
 
-    // Horizontal grid + Left Y (Daily, cyan) + Right Y (Cumulative, gold)
+    // Horizontal grid + Left Y (Period increment, cyan) + Right Y (Cumulative, gold)
     for (let g = 0; g <= 2; g += 1) {
       const ratio = g / 2;
       const gy = pad.t + ratio * plotH;
@@ -372,7 +503,7 @@
       return { ...s, x, yCum, yBar, barH };
     });
 
-    // 1) Daily increment bars (background layer)
+    // 1) Period increment bars (background layer)
     const showBarLabels = pts.length <= 10;
     pts.forEach((p) => {
       if (p.daily === null) {
@@ -400,7 +531,8 @@
       });
       if (p.isInProgress) rect.setAttribute('stroke-dasharray', '4 3');
       const tip = svgEl('title');
-      tip.textContent = `${p.fullDate}: 일별 +${fmtNum(p.daily)}회 · 누적 ${fmtNum(p.total)}회${p.isInProgress ? ' (오늘 진행중)' : ''}`;
+      const noteTxt = p.note ? ` · ${p.note}` : '';
+      tip.textContent = `${p.fullLabel}: ${unitMeta.name} +${fmtNum(p.daily)}회 · 누적 ${fmtNum(p.total)}회${p.isInProgress ? ` (${unitMeta.inProg})` : ''}${noteTxt}`;
       rect.appendChild(tip);
       svg.appendChild(rect);
 
@@ -419,19 +551,21 @@
     });
 
     // 2) Cumulative total line (foreground layer)
-    const linePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.yCum.toFixed(1)}`).join(' ');
-    svg.appendChild(svgEl('path', {
-      d: linePath,
-      fill: 'none',
-      stroke: '#f5b942',
-      'stroke-width': 3,
-      'stroke-linecap': 'round',
-      'stroke-linejoin': 'round',
-    }));
+    if (pts.length >= 2) {
+      const linePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.yCum.toFixed(1)}`).join(' ');
+      svg.appendChild(svgEl('path', {
+        d: linePath,
+        fill: 'none',
+        stroke: '#f5b942',
+        'stroke-width': 3,
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round',
+      }));
+    }
 
-    // X-axis labels (all labels if <= 6, else up to 5 evenly spaced including first & last)
+    // X-axis labels (all labels if <= 7, else up to 5 evenly spaced including first & last)
     const labelIdx = new Set();
-    if (pts.length <= 6) {
+    if (pts.length <= 7) {
       pts.forEach((_, i) => labelIdx.add(i));
     } else {
       labelIdx.add(0);
@@ -446,13 +580,13 @@
       const dot = svgEl('circle', {
         cx: p.x.toFixed(1),
         cy: p.yCum.toFixed(1),
-        r: isLast ? 5 : 3.8,
+        r: isLast ? 4.8 : (denseMode ? 2.2 : 3.8),
         fill: isLast ? '#fef3c7' : '#f5b942',
         stroke: '#0b1220',
-        'stroke-width': 2,
+        'stroke-width': denseMode && !isLast ? 1 : 2,
       });
       const tip = svgEl('title');
-      tip.textContent = `${p.fullDate}: 누적 ${fmtNum(p.total)}회${p.daily !== null ? ` (일별 +${fmtNum(p.daily)}회)` : ' (기준일)'}`;
+      tip.textContent = `${p.fullLabel}: 누적 ${fmtNum(p.total)}회${p.daily !== null ? ` (${unitMeta.name} +${fmtNum(p.daily)}회)` : ' (기준)'}`;
       dot.appendChild(tip);
       svg.appendChild(dot);
 
@@ -461,11 +595,11 @@
           x: p.x.toFixed(1),
           y: H - 10,
           fill: '#cbd5e1',
-          'font-size': 13,
+          'font-size': 12.5,
           'font-weight': 600,
           'text-anchor': 'middle',
         });
-        tx.textContent = p.date;
+        tx.textContent = p.label;
         svg.appendChild(tx);
       }
 
@@ -485,22 +619,27 @@
 
     box.appendChild(svg);
 
-    // Compact summary footer (average completed daily + peak day)
-    const completedDays = series.filter((s) => s.daily !== null && !s.isInProgress);
-    const statPool = completedDays.length ? completedDays : series.filter((s) => s.daily !== null);
+    // Compact summary footer + Studio lag explanation note
+    const completed = series.filter((s) => s.daily !== null && !s.isInProgress);
+    const statPool = completed.length ? completed : series.filter((s) => s.daily !== null);
     if (statPool.length) {
-      const avgDaily = Math.round(statPool.reduce((acc, s) => acc + s.daily, 0) / statPool.length);
+      const avgInc = Math.round(statPool.reduce((acc, s) => acc + s.daily, 0) / statPool.length);
       const peak = statPool.slice().sort((a, b) => b.daily - a.daily)[0];
       const latest = series[series.length - 1];
-      const todayNote = latest.isInProgress && latest.daily !== null
-        ? ` · 오늘 진행중 +${fmtNum(latest.daily)}회`
+      const inProgNote = latest.isInProgress && latest.daily !== null
+        ? ` · ${unitMeta.inProg} +${fmtNum(latest.daily)}회`
         : '';
       box.appendChild(el(
         'div',
         'chart-foot',
-        `완료일 평균 +${fmtNum(avgDaily)}회/일 · 최고 ${peak.date} (+${fmtNum(peak.daily)}회)${todayNote}`
+        `${unitMeta.name} 평균 +${fmtNum(avgInc)}회/${unitMeta.suffix} · 최고 ${peak.label} (+${fmtNum(peak.daily)}회)${inProgNote}`
       ));
     }
+    box.appendChild(el(
+      'div',
+      'chart-note',
+      '※ 유튜브 스튜디오(미국 PST 기준 1~2일 지연 확정치)와 달리, 이 그래프는 실시간 공개 조회수(KST) 스냅샷 기준이라 오늘·어제 추이도 즉시 반영됩니다.'
+    ));
   }
 
   function renderBreakdown(data) {
@@ -1088,12 +1227,32 @@
     unlockWithPin(saved.pin, saved.persistent, true);
   }
 
-  for (const btn of document.querySelectorAll('.seg-btn')) {
+  const filterBtns = document.querySelectorAll('.seg-btn[data-filter]');
+  for (const btn of filterBtns) {
     btn.addEventListener('click', () => {
-      for (const b of document.querySelectorAll('.seg-btn')) b.classList.remove('active');
+      for (const b of filterBtns) b.classList.remove('active');
       btn.classList.add('active');
       currentFilter = btn.getAttribute('data-filter') || 'all';
       if (activeData) renderVideos(activeData);
+    });
+  }
+
+  const trendUnitBtns = document.querySelectorAll('.seg-btn[data-trend-unit]');
+  for (const btn of trendUnitBtns) {
+    btn.addEventListener('click', () => {
+      for (const b of trendUnitBtns) b.classList.remove('active');
+      btn.classList.add('active');
+      currentTrendUnit = btn.getAttribute('data-trend-unit') || 'day';
+      syncTrendRangeOptions(currentTrendUnit, false);
+      if (activeData) renderTrendChart(activeData);
+    });
+  }
+
+  if (trendRangeSelect) {
+    trendRangeSelect.addEventListener('change', () => {
+      const val = Number(trendRangeSelect.value);
+      currentTrendLimit = Number.isFinite(val) && val >= 0 ? val : 14;
+      if (activeData) renderTrendChart(activeData);
     });
   }
 
