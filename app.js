@@ -408,21 +408,31 @@
       return 10000;
     };
     const dStep = niceStep(maxDailyRaw);
-    const maxDaily = Math.max(dStep, Math.ceil((maxDailyRaw * 1.25) / dStep) * dStep);
+    const maxDaily = Math.max(dStep * 2, Math.ceil((maxDailyRaw * 1.25) / (dStep * 2)) * (dStep * 2));
 
     const totals = series.map((s) => s.total);
     const minT = Math.min(...totals);
     const maxT = Math.max(...totals);
-    const spanT = Math.max(1, maxT - minT);
-    const cumMin = Math.max(0, Math.floor(minT - spanT * 0.15));
-    const cumMax = Math.ceil(maxT + spanT * 0.14);
+    const spanT = Math.max(100, maxT - minT);
+    const cStep = niceStep(spanT / 2);
+    const cumMin = Math.max(0, Math.floor((minT - spanT * 0.12) / cStep) * cStep);
+    const cumMaxRaw = Math.ceil((maxT + spanT * 0.14) / cStep) * cStep;
+    const cumSpanSteps = Math.max(2, Math.ceil((cumMaxRaw - cumMin) / cStep));
+    const evenSteps = cumSpanSteps % 2 === 0 ? cumSpanSteps : cumSpanSteps + 1;
+    const cumMax = cumMin + evenSteps * cStep;
     const cumSpan = Math.max(1, cumMax - cumMin);
 
-    const fmtCompact = (n) => {
+    const fmtCompact = (n, trimZero = false) => {
       const v = Number(n);
       if (!Number.isFinite(v)) return '-';
-      if (v >= 10000) return `${(v / 10000).toFixed(1)}만`;
-      if (v >= 1000) return `${(v / 1000).toFixed(1)}천`;
+      if (v >= 1000000) {
+        const s = (v / 1000000).toFixed(1);
+        return `${trimZero && s.endsWith('.0') ? s.slice(0, -2) : s}M`;
+      }
+      if (v >= 1000) {
+        const s = (v / 1000).toFixed(1);
+        return `${trimZero && s.endsWith('.0') ? s.slice(0, -2) : s}K`;
+      }
       return fmtNum(Math.round(v));
     };
 
@@ -442,8 +452,8 @@
     box.appendChild(legend);
 
     const W = 460;
-    const H = 242;
-    const pad = { l: 56, r: 60, t: 28, b: 36 };
+    const H = 252;
+    const pad = { l: 50, r: 54, t: 38, b: 36 };
     const plotW = W - pad.l - pad.r;
     const plotH = H - pad.t - pad.b;
     const slotW = plotW / series.length;
@@ -456,6 +466,29 @@
       role: 'img',
       'aria-label': `${unitMeta.name} 순증 막대와 누적 조회수 꺾은선 이중축 차트`,
     });
+
+    // Top axis captions (Left: Period increment, Right: Cumulative)
+    const capL = svgEl('text', {
+      x: pad.l - 6,
+      y: 16,
+      fill: '#7dd3fc',
+      'font-size': 11.5,
+      'font-weight': 700,
+      'text-anchor': 'end',
+    });
+    capL.textContent = unitMeta.name;
+    svg.appendChild(capL);
+
+    const capR = svgEl('text', {
+      x: W - pad.r + 6,
+      y: 16,
+      fill: '#fcd34d',
+      'font-size': 11.5,
+      'font-weight': 700,
+      'text-anchor': 'start',
+    });
+    capR.textContent = '누적';
+    svg.appendChild(capR);
 
     // Horizontal grid + Left Y (Period increment, cyan) + Right Y (Cumulative, gold)
     for (let g = 0; g <= 2; g += 1) {
@@ -479,7 +512,7 @@
         'font-weight': 700,
         'text-anchor': 'end',
       });
-      lblL.textContent = dVal === 0 ? '0' : `+${fmtCompact(dVal)}`;
+      lblL.textContent = dVal === 0 ? '0' : fmtCompact(dVal, true);
       svg.appendChild(lblL);
 
       const cVal = Math.round(cumMax - ratio * cumSpan);
@@ -491,7 +524,7 @@
         'font-weight': 700,
         'text-anchor': 'start',
       });
-      lblR.textContent = fmtCompact(cVal);
+      lblR.textContent = fmtCompact(cVal, true);
       svg.appendChild(lblR);
     }
 
@@ -505,8 +538,10 @@
 
     // 1) Period increment bars (background layer)
     const showBarLabels = pts.length <= 10;
-    pts.forEach((p) => {
+    const barRects = [];
+    pts.forEach((p, idx) => {
       if (p.daily === null) {
+        barRects.push(null);
         const baseLbl = svgEl('text', {
           x: p.x,
           y: H - pad.b - 6,
@@ -519,17 +554,20 @@
         svg.appendChild(baseLbl);
         return;
       }
+      const baseFill = p.isInProgress ? 'rgba(56,189,248,0.18)' : 'rgba(56,189,248,0.34)';
       const rect = svgEl('rect', {
         x: (p.x - barW / 2).toFixed(1),
         y: p.yBar.toFixed(1),
         width: barW.toFixed(1),
         height: p.barH.toFixed(1),
         rx: 4,
-        fill: p.isInProgress ? 'rgba(56,189,248,0.18)' : 'rgba(56,189,248,0.34)',
+        fill: baseFill,
         stroke: '#38bdf8',
         'stroke-width': 1.5,
       });
       if (p.isInProgress) rect.setAttribute('stroke-dasharray', '4 3');
+      rect.dataset.baseFill = baseFill;
+      barRects.push(rect);
       const tip = svgEl('title');
       const noteTxt = p.note ? ` · ${p.note}` : '';
       tip.textContent = `${p.fullLabel}: ${unitMeta.name} +${fmtNum(p.daily)}회 · 누적 ${fmtNum(p.total)}회${p.isInProgress ? ` (${unitMeta.inProg})` : ''}${noteTxt}`;
@@ -539,15 +577,17 @@
       if (showBarLabels) {
         const bLbl = svgEl('text', {
           x: p.x,
-          y: Math.max(pad.t + 10, p.yBar - 5),
+          y: Math.max(pad.t + 10, p.yBar - 6),
           fill: '#bae6fd',
-          'font-size': 11,
+          'font-size': 11.5,
           'font-weight': 700,
           'text-anchor': 'middle',
+          class: 'chart-halo',
         });
-        bLbl.textContent = `+${fmtCompact(p.daily)}`;
+        bLbl.textContent = `+${fmtCompact(p.daily, false)}`;
         svg.appendChild(bLbl);
       }
+      void idx;
     });
 
     // 2) Cumulative total line (foreground layer)
@@ -604,24 +644,37 @@
       }
 
       if (isLast) {
+        const pillTxt = fmtNum(p.total);
+        const pillW = Math.max(54, pillTxt.length * 8.2 + 12);
+        const pillX = Math.min(W - pad.r - pillW, Math.max(pad.l, p.x - pillW + 4));
+        const pillY = Math.max(2, p.yCum - 29);
+        svg.appendChild(svgEl('rect', {
+          x: pillX.toFixed(1),
+          y: pillY.toFixed(1),
+          width: pillW.toFixed(1),
+          height: 20,
+          rx: 6,
+          fill: 'rgba(11,18,32,0.92)',
+          stroke: '#f5b942',
+          'stroke-width': 1.2,
+        }));
         const valLbl = svgEl('text', {
-          x: Math.min(W - pad.r, p.x + 2),
-          y: Math.max(16, p.yCum - 10),
+          x: (pillX + pillW / 2).toFixed(1),
+          y: (pillY + 14.2).toFixed(1),
           fill: '#fde68a',
-          'font-size': 13,
+          'font-size': 12,
           'font-weight': 800,
-          'text-anchor': 'end',
+          'text-anchor': 'middle',
         });
-        valLbl.textContent = fmtNum(p.total);
+        valLbl.textContent = pillTxt;
         svg.appendChild(valLbl);
       }
     });
 
-    box.appendChild(svg);
-
-    // Compact summary footer + Studio lag explanation note
+    // Build default summary footer text first so tap interaction can toggle cleanly
     const completed = series.filter((s) => s.daily !== null && !s.isInProgress);
     const statPool = completed.length ? completed : series.filter((s) => s.daily !== null);
+    let defaultFootText = '막대나 날짜를 탭하면 해당 시점 상세 수치를 볼 수 있습니다.';
     if (statPool.length) {
       const avgInc = Math.round(statPool.reduce((acc, s) => acc + s.daily, 0) / statPool.length);
       const peak = statPool.slice().sort((a, b) => b.daily - a.daily)[0];
@@ -629,16 +682,63 @@
       const inProgNote = latest.isInProgress && latest.daily !== null
         ? ` · ${unitMeta.inProg} +${fmtNum(latest.daily)}회`
         : '';
-      box.appendChild(el(
-        'div',
-        'chart-foot',
-        `${unitMeta.name} 평균 +${fmtNum(avgInc)}회/${unitMeta.suffix} · 최고 ${peak.label} (+${fmtNum(peak.daily)}회)${inProgNote}`
-      ));
+      defaultFootText = `${unitMeta.name} 평균 +${fmtNum(avgInc)}회/${unitMeta.suffix} · 최고 ${peak.label} (+${fmtNum(peak.daily)}회)${inProgNote}`;
     }
+
+    const footEl = el('div', 'chart-foot', defaultFootText);
+    let selectedIdx = -1;
+
+    // Mobile-friendly invisible full-column tap targets for each date slot
+    pts.forEach((p, idx) => {
+      const hit = svgEl('rect', {
+        x: (pad.l + idx * slotW).toFixed(1),
+        y: pad.t,
+        width: slotW.toFixed(1),
+        height: plotH + 22,
+        fill: 'transparent',
+        class: 'chart-bar-hit',
+      });
+      const tip = svgEl('title');
+      tip.textContent = `${p.fullLabel}: ${p.daily !== null ? `${unitMeta.name} +${fmtNum(p.daily)}회 · ` : ''}누적 ${fmtNum(p.total)}회`;
+      hit.appendChild(tip);
+      hit.addEventListener('click', () => {
+        if (selectedIdx === idx) {
+          selectedIdx = -1;
+          barRects.forEach((r) => {
+            if (r) {
+              r.setAttribute('fill', r.dataset.baseFill || 'rgba(56,189,248,0.34)');
+              r.setAttribute('stroke-width', '1.5');
+            }
+          });
+          footEl.textContent = defaultFootText;
+          footEl.classList.remove('is-selected');
+          return;
+        }
+        selectedIdx = idx;
+        barRects.forEach((r, ri) => {
+          if (!r) return;
+          if (ri === idx) {
+            r.setAttribute('fill', 'rgba(56,189,248,0.62)');
+            r.setAttribute('stroke-width', '2.4');
+          } else {
+            r.setAttribute('fill', r.dataset.baseFill || 'rgba(56,189,248,0.34)');
+            r.setAttribute('stroke-width', '1.5');
+          }
+        });
+        const incTxt = p.daily !== null ? `${unitMeta.name} +${fmtNum(p.daily)}회` : (p.note || '기준일');
+        const extra = p.isInProgress ? ` (${unitMeta.inProg})` : (p.note && p.daily !== null ? ` (${p.note})` : '');
+        footEl.textContent = `선택: ${p.fullLabel} · ${incTxt} · 누적 ${fmtNum(p.total)}회${extra}`;
+        footEl.classList.add('is-selected');
+      });
+      svg.appendChild(hit);
+    });
+
+    box.appendChild(svg);
+    box.appendChild(footEl);
     box.appendChild(el(
       'div',
       'chart-note',
-      '※ 유튜브 스튜디오(미국 PST 기준 1~2일 지연 확정치)와 달리, 이 그래프는 실시간 공개 조회수(KST) 스냅샷 기준이라 오늘·어제 추이도 즉시 반영됩니다.'
+      '※ 막대/날짜를 탭하면 상세 수치가 표시됩니다 · 스튜디오(PST 1~2일 지연)와 달리 실시간 공개 조회수(KST) 기준입니다.'
     ));
   }
 

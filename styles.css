@@ -382,9 +382,15 @@ html, body {
   margin-top: 8px;
   padding-top: 8px;
   border-top: 1px solid rgba(148, 163, 184, 0.16);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.45;
-  color: #cbd5e1;
+  color: #e2e8f0;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-foot.is-selected {
+  color: #fde68a;
+  font-weight: 600;
 }
 
 .chart-note {
@@ -392,6 +398,17 @@ html, body {
   font-size: 11.5px;
   line-height: 1.45;
   color: var(--muted);
+}
+
+.chart-bar-hit {
+  cursor: pointer;
+}
+
+.chart-halo {
+  paint-order: stroke;
+  stroke: #0b1220;
+  stroke-width: 4px;
+  stroke-linejoin: round;
 }
 
 .breakdown-box {
