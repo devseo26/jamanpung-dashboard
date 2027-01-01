@@ -318,13 +318,61 @@ html, body {
 
 .chart-box {
   width: 100%;
-  min-height: 205px;
+  min-height: 225px;
 }
 
 .chart-box svg {
   display: block;
   width: 100%;
   height: auto;
+}
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 6px;
+  font-size: 12.5px;
+  color: #cbd5e1;
+}
+
+.chart-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.swatch-bar {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  background: rgba(56, 189, 248, 0.42);
+  border: 1.5px solid #38bdf8;
+}
+
+.swatch-line {
+  width: 15px;
+  height: 3px;
+  border-radius: 999px;
+  background: #f5b942;
+}
+
+.swatch-dash {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  background: rgba(56, 189, 248, 0.18);
+  border: 1.5px dashed #38bdf8;
+}
+
+.chart-foot {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #cbd5e1;
 }
 
 .breakdown-box {

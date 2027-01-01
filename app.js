@@ -242,94 +242,265 @@
   function renderTrendChart(data) {
     const box = document.getElementById('trendChart');
     box.replaceChildren();
-    const hist = data.history || [];
+    const hist = Array.isArray(data.history) ? data.history : [];
     document.getElementById('trendSub').textContent = `최근 ${hist.length}일 스냅샷`;
     if (hist.length < 2) {
-      box.appendChild(el('p', 'panel-sub', '스냅샷이 2일 이상 쌓이면 일별 조회수 그래프가 표시됩니다.'));
+      box.appendChild(el('p', 'panel-sub', '스냅샷이 2일 이상 쌓이면 일별 · 누적 조회수 그래프가 표시됩니다.'));
       return;
     }
-    const W = 420;
-    const H = 220;
-    const pad = { l: 64, r: 22, t: 26, b: 40 };
-    const vals = hist.map((h) => Number(h.totalViews || 0));
-    const minV = Math.min(...vals);
-    const maxV = Math.max(...vals);
-    const span = Math.max(1, maxV - minV);
 
-    const fmtAxisY = (n) => {
-      if (n >= 100000) return `${(n / 10000).toFixed(1)}만`;
-      return fmtNum(n);
-    };
-
-    const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', role: 'img', 'aria-label': '누적 조회수 추이 차트' });
-    const pts = hist.map((h, i) => {
-      const x = pad.l + (i / (hist.length - 1)) * (W - pad.l - pad.r);
-      const y = H - pad.b - ((Number(h.totalViews || 0) - minV) / span) * (H - pad.t - pad.b);
-      return { x, y, date: String(h.date || '').slice(5), val: Number(h.totalViews || 0) };
+    const updatedDate = String(data.updatedAtKst || '').slice(0, 10);
+    const series = hist.map((h, i) => {
+      const total = Number(h.totalViews);
+      const safeTotal = Number.isFinite(total) ? total : 0;
+      const prevTotal = i > 0 && Number.isFinite(Number(hist[i - 1].totalViews))
+        ? Number(hist[i - 1].totalViews)
+        : null;
+      const daily = prevTotal !== null ? Math.max(0, safeTotal - prevTotal) : null;
+      const fullDate = String(h.date || '');
+      const isInProgress = i === hist.length - 1 && updatedDate && fullDate === updatedDate;
+      return {
+        fullDate,
+        date: fullDate.slice(5),
+        total: safeTotal,
+        daily,
+        isInProgress,
+      };
     });
 
-    // Horizontal guide lines + high-contrast Y-axis labels
+    const dailyVals = series.map((s) => s.daily).filter((v) => v !== null);
+    const maxDailyRaw = dailyVals.length ? Math.max(...dailyVals) : 100;
+    const niceStep = (val) => {
+      if (val <= 100) return 50;
+      if (val <= 500) return 100;
+      if (val <= 2000) return 500;
+      if (val <= 10000) return 1000;
+      return 5000;
+    };
+    const dStep = niceStep(maxDailyRaw);
+    const maxDaily = Math.max(dStep, Math.ceil((maxDailyRaw * 1.25) / dStep) * dStep);
+
+    const totals = series.map((s) => s.total);
+    const minT = Math.min(...totals);
+    const maxT = Math.max(...totals);
+    const spanT = Math.max(1, maxT - minT);
+    const cumMin = Math.max(0, Math.floor(minT - spanT * 0.15));
+    const cumMax = Math.ceil(maxT + spanT * 0.14);
+    const cumSpan = Math.max(1, cumMax - cumMin);
+
+    const fmtCompact = (n) => {
+      const v = Number(n);
+      if (!Number.isFinite(v)) return '-';
+      if (v >= 10000) return `${(v / 10000).toFixed(1)}만`;
+      if (v >= 1000) return `${(v / 1000).toFixed(1)}천`;
+      return fmtNum(Math.round(v));
+    };
+
+    // Legend bar (pure DOM API)
+    const legend = el('div', 'chart-legend');
+    const addLegend = (swatchCls, label) => {
+      const item = el('span', 'chart-legend-item');
+      item.appendChild(el('span', swatchCls));
+      item.appendChild(el('span', '', label));
+      legend.appendChild(item);
+    };
+    addLegend('swatch-bar', '일별 순증 (좌축)');
+    addLegend('swatch-line', '누적 조회수 (우축)');
+    if (series[series.length - 1].isInProgress) {
+      addLegend('swatch-dash', '오늘 진행중');
+    }
+    box.appendChild(legend);
+
+    const W = 460;
+    const H = 242;
+    const pad = { l: 56, r: 60, t: 28, b: 36 };
+    const plotW = W - pad.l - pad.r;
+    const plotH = H - pad.t - pad.b;
+    const slotW = plotW / series.length;
+    const barW = Math.min(34, Math.max(10, slotW * 0.54));
+
+    const svg = svgEl('svg', {
+      viewBox: `0 0 ${W} ${H}`,
+      width: '100%',
+      role: 'img',
+      'aria-label': '일별 순증 막대와 누적 조회수 꺾은선 이중축 차트',
+    });
+
+    // Horizontal grid + Left Y (Daily, cyan) + Right Y (Cumulative, gold)
     for (let g = 0; g <= 2; g += 1) {
-      const gy = pad.t + (g / 2) * (H - pad.t - pad.b);
-      const gv = Math.round(maxV - (g / 2) * span);
-      svg.appendChild(svgEl('line', { x1: pad.l, y1: gy, x2: W - pad.r, y2: gy, stroke: 'rgba(148,163,184,0.22)', 'stroke-width': 1 }));
-      const lbl = svgEl('text', {
-        x: pad.l - 10,
-        y: gy + 5,
-        fill: '#cbd5e1',
-        'font-size': 14,
-        'font-weight': 600,
+      const ratio = g / 2;
+      const gy = pad.t + ratio * plotH;
+      svg.appendChild(svgEl('line', {
+        x1: pad.l,
+        y1: gy,
+        x2: W - pad.r,
+        y2: gy,
+        stroke: 'rgba(148,163,184,0.20)',
+        'stroke-width': 1,
+      }));
+
+      const dVal = Math.round(maxDaily * (1 - ratio));
+      const lblL = svgEl('text', {
+        x: pad.l - 8,
+        y: gy + 4.5,
+        fill: '#7dd3fc',
+        'font-size': 13,
+        'font-weight': 700,
         'text-anchor': 'end',
       });
-      lbl.textContent = fmtAxisY(gv);
-      svg.appendChild(lbl);
+      lblL.textContent = dVal === 0 ? '0' : `+${fmtCompact(dVal)}`;
+      svg.appendChild(lblL);
+
+      const cVal = Math.round(cumMax - ratio * cumSpan);
+      const lblR = svgEl('text', {
+        x: W - pad.r + 8,
+        y: gy + 4.5,
+        fill: '#fcd34d',
+        'font-size': 13,
+        'font-weight': 700,
+        'text-anchor': 'start',
+      });
+      lblR.textContent = fmtCompact(cVal);
+      svg.appendChild(lblR);
     }
 
-    const linePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
-    const areaPath = `${linePath} L ${pts[pts.length - 1].x.toFixed(1)} ${H - pad.b} L ${pts[0].x.toFixed(1)} ${H - pad.b} Z`;
-    svg.appendChild(svgEl('path', { d: areaPath, fill: 'rgba(70,136,194,0.24)' }));
-    svg.appendChild(svgEl('path', { d: linePath, fill: 'none', stroke: '#58a6ff', 'stroke-width': 3, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+    const pts = series.map((s, i) => {
+      const x = pad.l + slotW * (i + 0.5);
+      const yCum = H - pad.b - ((s.total - cumMin) / cumSpan) * plotH;
+      const yBar = s.daily !== null ? H - pad.b - (s.daily / maxDaily) * plotH : H - pad.b;
+      const barH = s.daily !== null ? Math.max(2, (H - pad.b) - yBar) : 0;
+      return { ...s, x, yCum, yBar, barH };
+    });
 
-    // Show up to 4 cleanly spaced X-axis dates (always include first & last without collision)
-    const maxLabels = Math.min(4, pts.length);
-    const labelIdx = new Set([0, pts.length - 1]);
-    if (maxLabels > 2) {
-      for (let k = 1; k < maxLabels - 1; k += 1) {
-        const idx = Math.round((k * (pts.length - 1)) / (maxLabels - 1));
-        if (idx > 0 && idx < pts.length - 1) labelIdx.add(idx);
+    // 1) Daily increment bars (background layer)
+    const showBarLabels = pts.length <= 10;
+    pts.forEach((p) => {
+      if (p.daily === null) {
+        const baseLbl = svgEl('text', {
+          x: p.x,
+          y: H - pad.b - 6,
+          fill: '#94a3b8',
+          'font-size': 10.5,
+          'font-weight': 600,
+          'text-anchor': 'middle',
+        });
+        baseLbl.textContent = '기준';
+        svg.appendChild(baseLbl);
+        return;
+      }
+      const rect = svgEl('rect', {
+        x: (p.x - barW / 2).toFixed(1),
+        y: p.yBar.toFixed(1),
+        width: barW.toFixed(1),
+        height: p.barH.toFixed(1),
+        rx: 4,
+        fill: p.isInProgress ? 'rgba(56,189,248,0.18)' : 'rgba(56,189,248,0.34)',
+        stroke: '#38bdf8',
+        'stroke-width': 1.5,
+      });
+      if (p.isInProgress) rect.setAttribute('stroke-dasharray', '4 3');
+      const tip = svgEl('title');
+      tip.textContent = `${p.fullDate}: 일별 +${fmtNum(p.daily)}회 · 누적 ${fmtNum(p.total)}회${p.isInProgress ? ' (오늘 진행중)' : ''}`;
+      rect.appendChild(tip);
+      svg.appendChild(rect);
+
+      if (showBarLabels) {
+        const bLbl = svgEl('text', {
+          x: p.x,
+          y: Math.max(pad.t + 10, p.yBar - 5),
+          fill: '#bae6fd',
+          'font-size': 11,
+          'font-weight': 700,
+          'text-anchor': 'middle',
+        });
+        bLbl.textContent = `+${fmtCompact(p.daily)}`;
+        svg.appendChild(bLbl);
+      }
+    });
+
+    // 2) Cumulative total line (foreground layer)
+    const linePath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.yCum.toFixed(1)}`).join(' ');
+    svg.appendChild(svgEl('path', {
+      d: linePath,
+      fill: 'none',
+      stroke: '#f5b942',
+      'stroke-width': 3,
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+    }));
+
+    // X-axis labels (all labels if <= 6, else up to 5 evenly spaced including first & last)
+    const labelIdx = new Set();
+    if (pts.length <= 6) {
+      pts.forEach((_, i) => labelIdx.add(i));
+    } else {
+      labelIdx.add(0);
+      labelIdx.add(pts.length - 1);
+      for (let k = 1; k <= 3; k += 1) {
+        labelIdx.add(Math.round((k * (pts.length - 1)) / 4));
       }
     }
 
     pts.forEach((p, i) => {
       const isLast = i === pts.length - 1;
-      svg.appendChild(svgEl('circle', { cx: p.x, cy: p.y, r: isLast ? 5 : 4, fill: isLast ? '#f8fafc' : '#93c5fd', stroke: '#4688c2', 'stroke-width': isLast ? 2 : 0 }));
+      const dot = svgEl('circle', {
+        cx: p.x.toFixed(1),
+        cy: p.yCum.toFixed(1),
+        r: isLast ? 5 : 3.8,
+        fill: isLast ? '#fef3c7' : '#f5b942',
+        stroke: '#0b1220',
+        'stroke-width': 2,
+      });
+      const tip = svgEl('title');
+      tip.textContent = `${p.fullDate}: 누적 ${fmtNum(p.total)}회${p.daily !== null ? ` (일별 +${fmtNum(p.daily)}회)` : ' (기준일)'}`;
+      dot.appendChild(tip);
+      svg.appendChild(dot);
+
       if (labelIdx.has(i)) {
-        const anchor = i === 0 ? 'start' : isLast ? 'end' : 'middle';
         const tx = svgEl('text', {
-          x: p.x,
+          x: p.x.toFixed(1),
           y: H - 10,
           fill: '#cbd5e1',
-          'font-size': 14,
+          'font-size': 13,
           'font-weight': 600,
-          'text-anchor': anchor,
+          'text-anchor': 'middle',
         });
         tx.textContent = p.date;
         svg.appendChild(tx);
       }
+
       if (isLast) {
         const valLbl = svgEl('text', {
-          x: p.x,
-          y: Math.max(15, p.y - 10),
-          fill: '#93c5fd',
-          'font-size': 13.5,
-          'font-weight': 700,
+          x: Math.min(W - pad.r, p.x + 2),
+          y: Math.max(16, p.yCum - 10),
+          fill: '#fde68a',
+          'font-size': 13,
+          'font-weight': 800,
           'text-anchor': 'end',
         });
-        valLbl.textContent = fmtNum(p.val);
+        valLbl.textContent = fmtNum(p.total);
         svg.appendChild(valLbl);
       }
     });
+
     box.appendChild(svg);
+
+    // Compact summary footer (average completed daily + peak day)
+    const completedDays = series.filter((s) => s.daily !== null && !s.isInProgress);
+    const statPool = completedDays.length ? completedDays : series.filter((s) => s.daily !== null);
+    if (statPool.length) {
+      const avgDaily = Math.round(statPool.reduce((acc, s) => acc + s.daily, 0) / statPool.length);
+      const peak = statPool.slice().sort((a, b) => b.daily - a.daily)[0];
+      const latest = series[series.length - 1];
+      const todayNote = latest.isInProgress && latest.daily !== null
+        ? ` · 오늘 진행중 +${fmtNum(latest.daily)}회`
+        : '';
+      box.appendChild(el(
+        'div',
+        'chart-foot',
+        `완료일 평균 +${fmtNum(avgDaily)}회/일 · 최고 ${peak.date} (+${fmtNum(peak.daily)}회)${todayNote}`
+      ));
+    }
   }
 
   function renderBreakdown(data) {
