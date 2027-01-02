@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   --bg: #0b1220;
   --panel: #111b2e;
   --panel-2: #162238;
@@ -404,13 +405,6 @@ html, body {
   cursor: pointer;
 }
 
-.chart-halo {
-  paint-order: stroke;
-  stroke: #0b1220;
-  stroke-width: 4px;
-  stroke-linejoin: round;
-}
-
 .breakdown-box {
   display: flex;
   flex-direction: column;
@@ -435,18 +429,18 @@ html, body {
 
 .bar-track {
   height: 10px;
-  background: rgba(255, 255, 255, 0.09);
+  background: rgba(148, 163, 184, 0.16);
   border-radius: 999px;
   overflow: hidden;
 }
 
 .bar-fill {
   height: 100%;
-  background: var(--sky);
+  background: linear-gradient(90deg, #38bdf8, #60a5fa);
   border-radius: 999px;
 }
 
-.bar-fill.gold { background: var(--gold); }
+.bar-fill.gold { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
 
 .controls {
   display: flex;

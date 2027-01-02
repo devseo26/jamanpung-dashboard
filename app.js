@@ -573,20 +573,6 @@
       tip.textContent = `${p.fullLabel}: ${unitMeta.name} +${fmtNum(p.daily)}회 · 누적 ${fmtNum(p.total)}회${p.isInProgress ? ` (${unitMeta.inProg})` : ''}${noteTxt}`;
       rect.appendChild(tip);
       svg.appendChild(rect);
-
-      if (showBarLabels) {
-        const bLbl = svgEl('text', {
-          x: p.x,
-          y: Math.max(pad.t + 10, p.yBar - 6),
-          fill: '#bae6fd',
-          'font-size': 11.5,
-          'font-weight': 700,
-          'text-anchor': 'middle',
-          class: 'chart-halo',
-        });
-        bLbl.textContent = `+${fmtCompact(p.daily, false)}`;
-        svg.appendChild(bLbl);
-      }
       void idx;
     });
 
@@ -615,6 +601,7 @@
       }
     }
 
+    let lastGoldPillBox = null;
     pts.forEach((p, i) => {
       const isLast = i === pts.length - 1;
       const dot = svgEl('circle', {
@@ -648,6 +635,7 @@
         const pillW = Math.max(54, pillTxt.length * 8.2 + 12);
         const pillX = Math.min(W - pad.r - pillW, Math.max(pad.l, p.x - pillW + 4));
         const pillY = Math.max(2, p.yCum - 29);
+        lastGoldPillBox = { x: pillX, y: pillY, w: pillW, h: 20 };
         svg.appendChild(svgEl('rect', {
           x: pillX.toFixed(1),
           y: pillY.toFixed(1),
@@ -665,11 +653,64 @@
           'font-size': 12,
           'font-weight': 800,
           'text-anchor': 'middle',
+          stroke: 'none',
         });
         valLbl.textContent = pillTxt;
         svg.appendChild(valLbl);
       }
     });
+
+    // 3) Bar value pills (topmost layer, zero SVG text-stroke so mobile dark-mode never turns text into white blobs)
+    if (showBarLabels) {
+      const compactLabels = pts.length >= 9;
+      const lblFont = compactLabels ? 9.5 : 10.5;
+      const pillH = compactLabels ? 15 : 16;
+      const charW = compactLabels ? 5.9 : 6.4;
+      pts.forEach((p, i) => {
+        if (p.daily === null) return;
+        const txt = `+${fmtCompact(p.daily, false)}`;
+        const pw = Math.min(slotW - 2.5, Math.max(28, txt.length * charW + 7));
+        const px = Math.min(W - pad.r - pw, Math.max(pad.l, p.x - pw / 2));
+        let py = Math.max(pad.t + 1, p.yBar - pillH - 4);
+        // Avoid colliding with the orange cumulative dot on this column
+        if (Math.abs((py + pillH / 2) - p.yCum) < 12) {
+          if (p.barH >= pillH + 10) {
+            py = p.yBar + 4;
+          } else {
+            py = Math.max(pad.t + 1, p.yCum - pillH - 8);
+          }
+        }
+        // Avoid colliding with the final gold cumulative pill
+        if (i === pts.length - 1 && lastGoldPillBox) {
+          const overlapsGold = py < lastGoldPillBox.y + lastGoldPillBox.h + 2
+            && py + pillH > lastGoldPillBox.y - 2;
+          if (overlapsGold) {
+            py = p.barH >= pillH + 10 ? p.yBar + 4 : Math.min(H - pad.b - pillH - 2, lastGoldPillBox.y + lastGoldPillBox.h + 4);
+          }
+        }
+        svg.appendChild(svgEl('rect', {
+          x: px.toFixed(1),
+          y: py.toFixed(1),
+          width: pw.toFixed(1),
+          height: pillH,
+          rx: 4,
+          fill: 'rgba(11,18,32,0.90)',
+          stroke: 'rgba(56,189,248,0.34)',
+          'stroke-width': 0.8,
+        }));
+        const bLbl = svgEl('text', {
+          x: (px + pw / 2).toFixed(1),
+          y: (py + pillH - 4.2).toFixed(1),
+          fill: '#e0f2fe',
+          'font-size': lblFont,
+          'font-weight': 700,
+          'text-anchor': 'middle',
+          stroke: 'none',
+        });
+        bLbl.textContent = txt;
+        svg.appendChild(bLbl);
+      });
+    }
 
     // Build default summary footer text first so tap interaction can toggle cleanly
     const completed = series.filter((s) => s.daily !== null && !s.isInProgress);
